@@ -1,0 +1,8 @@
+/build/
+/dockapp/wmdoom
+*.o
+*~
+*.swp
+# Local config / savegames
+.doomrc
+*.dsg
