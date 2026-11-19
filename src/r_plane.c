@@ -410,7 +410,12 @@ void R_DrawPlanes (void)
 		    angle = (viewangle + xtoviewangle[x])>>ANGLETOSKYSHIFT;
 		    dc_x = x;
 		    dc_source = R_GetColumn(skytexture, angle);
-		    colfunc ();
+		    /* Mirror-wrap vertically so freelook past the top
+		       continues the sky instead of tiling the mountains. */
+		    if (detailshift)
+			R_DrawSkyColumnLow();
+		    else
+			R_DrawSkyColumn();
 		}
 	    }
 	    continue;

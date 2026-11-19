@@ -250,6 +250,81 @@ void R_DrawColumnLow (void)
 }
 
 
+/*
+ * Sky textures are 128px tall. Looking up past the top used to tile or
+ * mirror and show inverted mountains. Stretch only the upper sky band
+ * (near texel 0) over the overflow so the grey sky continues.
+ */
+#define SKY_TOP_BAND	40	/* top texels treated as open sky */
+
+static int
+sky_texel(fixed_t frac)
+{
+    int idx = frac >> FRACBITS;
+
+    if (idx < 0) {
+	int over = -idx;
+
+	/* Asymptotic stretch of 0..SKY_TOP_BAND — never reaches mountains. */
+	idx = (over * SKY_TOP_BAND) / (over + SKY_TOP_BAND);
+	if (idx >= SKY_TOP_BAND)
+	    idx = SKY_TOP_BAND - 1;
+	return idx;
+    }
+    if (idx > 127)
+	return 127;
+    return idx;
+}
+
+void R_DrawSkyColumn (void)
+{
+    int		count;
+    byte*	dest;
+    fixed_t	frac;
+    fixed_t	fracstep;
+
+    count = dc_yh - dc_yl;
+    if (count < 0)
+	return;
+
+    dest = ylookup[dc_yl] + columnofs[dc_x];
+    fracstep = dc_iscale;
+    frac = dc_texturemid + (dc_yl - centery) * fracstep;
+
+    do {
+	*dest = dc_colormap[dc_source[sky_texel(frac)]];
+	dest += SCREENWIDTH;
+	frac += fracstep;
+    } while (count--);
+}
+
+void R_DrawSkyColumnLow (void)
+{
+    int		count;
+    byte*	dest;
+    byte*	dest2;
+    fixed_t	frac;
+    fixed_t	fracstep;
+
+    count = dc_yh - dc_yl;
+    if (count < 0)
+	return;
+
+    dc_x <<= 1;
+    dest = ylookup[dc_yl] + columnofs[dc_x];
+    dest2 = ylookup[dc_yl] + columnofs[dc_x + 1];
+    fracstep = dc_iscale;
+    frac = dc_texturemid + (dc_yl - centery) * fracstep;
+
+    do {
+	*dest2 = *dest = dc_colormap[dc_source[sky_texel(frac)]];
+	dest += SCREENWIDTH;
+	dest2 += SCREENWIDTH;
+	frac += fracstep;
+    } while (count--);
+}
+
+
 //
 // Spectre/Invisibility.
 //
