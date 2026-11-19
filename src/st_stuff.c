@@ -507,7 +507,7 @@ void ST_refreshBackground(void)
 
     if (st_statusbaron)
     {
-	/* BG strip is SCREENWIDTH×ST_HEIGHT; bar graphic is 320 centered. */
+	/* BG strip is SCREENWIDTH×ST_HEIGHT; bar stays 320 centered, sides black. */
 	if (wide_delta > 0)
 	    memset(screens[BG], 0, SCREENWIDTH * ST_HEIGHT);
 

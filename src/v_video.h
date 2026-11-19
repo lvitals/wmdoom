@@ -82,6 +82,21 @@ V_DrawPatchDirect
   int		scrn,
   patch_t*	patch );
 
+/* Draw one patch column at absolute screen X (no wide_delta shift). */
+void
+V_DrawPatchColumn
+( int		scrn,
+  int		x,
+  int		y,
+  patch_t*	patch,
+  int		col );
+
+/* Stretch a fixed 320-wide background horizontally to SCREENWIDTH. */
+void
+V_DrawPatchFullScreen
+( int		scrn,
+  patch_t*	patch );
+
 
 // Draw a linear block of pixels into the view buffer.
 void

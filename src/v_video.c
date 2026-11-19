@@ -334,6 +334,86 @@ V_DrawPatchFlipped
  
 
 
+/*
+ * V_DrawPatchColumn
+ * Absolute X — used to tile patches across wide framebuffers.
+ */
+void
+V_DrawPatchColumn
+( int		scrn,
+  int		x,
+  int		y,
+  patch_t*	patch,
+  int		col )
+{
+    column_t*	column;
+    byte*	desttop;
+    byte*	dest;
+    byte*	source;
+    int		count;
+    int		w;
+
+    if ((unsigned)scrn > 4 || x < 0 || x >= SCREENWIDTH)
+	return;
+
+    w = SHORT(patch->width);
+    if (col < 0 || col >= w)
+	return;
+
+    y -= SHORT(patch->topoffset);
+    if (y < 0 || y >= SCREENHEIGHT)
+	return;
+
+    column = (column_t *)((byte *)patch + LONG(patch->columnofs[col]));
+    desttop = screens[scrn] + y * SCREENWIDTH + x;
+
+    while (column->topdelta != 0xff)
+    {
+	source = (byte *)column + 3;
+	dest = desttop + column->topdelta * SCREENWIDTH;
+	count = column->length;
+	while (count--)
+	{
+	    *dest = *source++;
+	    dest += SCREENWIDTH;
+	}
+	column = (column_t *)((byte *)column + column->length + 4);
+    }
+}
+
+/*
+ * V_DrawPatchFullScreen
+ * Fixed backgrounds (TITLEPIC, INTERPIC, …): stretch horizontally to
+ * SCREENWIDTH. Height stays 200 — only the width is scaled.
+ */
+void
+V_DrawPatchFullScreen
+( int		scrn,
+  patch_t*	patch )
+{
+    int		x;
+    int		w;
+    int		col;
+
+    if ((unsigned)scrn > 4 || !patch)
+	return;
+
+    w = SHORT(patch->width);
+    if (w <= 0)
+	return;
+
+    for (x = 0; x < SCREENWIDTH; x++)
+    {
+	col = (x * w) / SCREENWIDTH;
+	if (col >= w)
+	    col = w - 1;
+	V_DrawPatchColumn (scrn, x, 0, patch, col);
+    }
+
+    if (!scrn)
+	V_MarkRect (0, 0, SCREENWIDTH, SCREENHEIGHT);
+}
+
 //
 // V_DrawPatchDirect
 // Draws directly to the screen on the pc. 
