@@ -2,7 +2,10 @@
 //
 // DESCRIPTION:
 //	DOOM graphics via GLFW + OpenGL (Wayland/X11 agnostic).
-//	Fullscreen keeps 4:3 aspect (letterbox/pillarbox).
+//	Framebuffer width is 320 / 384 / 426 (4:3 / 16:10 / 16:9) × 200 —
+//	wider FOV on the sides, HUD/sprites keep original proportions.
+//	Scaled nearest-neighbor to fill the window (no black bars).
+//	Map collisions / hitscan stay world-space (unaffected by width).
 //	USB/Bluetooth gamepads via GLFW gamepad API.
 //
 //-----------------------------------------------------------------------------
@@ -25,10 +28,13 @@
 
 extern int usemouse;
 extern int usejoystick;
+extern int display_aspect;	/* 0=4:3, 1=16:9, 2=16:10 */
+extern int mouse_wheel_weapon;
+extern int next_weapon;		/* -1 prev, +1 next; consumed in G_BuildTiccmd */
 
 static GLFWwindow	*window;
 static GLuint		tex;
-static unsigned char	rgb[SCREENWIDTH * SCREENHEIGHT * 3];
+static unsigned char	rgb[MAXSCREENWIDTH * SCREENHEIGHT * 3];
 static unsigned char	palette_rgb[256 * 3];
 
 static int		multiply = 3;
@@ -42,9 +48,18 @@ static int		windowed_w;
 static int		windowed_h;
 static int		gamepad_id = -1;
 
-/* Doom internal aspect with rectangular pixels → display as 4:3 */
-#define DISPLAY_ASPECT	(4.0f / 3.0f)
 #define STICK_DEADZONE	0.25f
+
+/* Window shape matches the chosen aspect (FB already has correct pixel aspect). */
+static float
+window_aspect(void)
+{
+	switch (display_aspect) {
+	case 1:  return 16.0f / 9.0f;
+	case 2:  return 16.0f / 10.0f;
+	default: return 4.0f / 3.0f;
+	}
+}
 
 /*
  * Capture or release the mouse; Ctrl+Alt+G releases, click / focus re-grabs.
@@ -143,7 +158,7 @@ toggle_fullscreen(void)
 		if (windowed_w < 1)
 			windowed_w = SCREENWIDTH * multiply;
 		if (windowed_h < 1)
-			windowed_h = (int)(windowed_w / DISPLAY_ASPECT + 0.5f);
+			windowed_h = (int)(windowed_w / window_aspect() + 0.5f);
 		glfwSetWindowMonitor(window, NULL, 100, 100,
 				     windowed_w, windowed_h, GLFW_DONT_CARE);
 		glfwSetWindowAttrib(window, GLFW_DECORATED, GLFW_TRUE);
@@ -338,6 +353,19 @@ cursor_cb(GLFWwindow *w, double x, double y)
 	ev.data2 = (int)(dx * 4.0);
 	ev.data3 = (int)(-dy * 4.0);
 	D_PostEvent(&ev);
+}
+
+static void
+scroll_cb(GLFWwindow *w, double xoff, double yoff)
+{
+	(void)w;
+	(void)xoff;
+	if (!usemouse || !mouse_wheel_weapon || !grabbed)
+		return;
+	if (yoff > 0.0)
+		next_weapon = 1;	/* scroll up → next weapon */
+	else if (yoff < 0.0)
+		next_weapon = -1;	/* scroll down → previous */
 }
 
 static void
@@ -620,26 +648,14 @@ void I_FinishUpdate(void)
 		fh = 1;
 
 	/*
-	 * Fullscreen: fill the whole framebuffer (no letterbox offset that
-	 * can clip the top on Wayland). Windowed: fit 4:3, centered.
-	 * Viewport Y is OpenGL bottom-left.
+	 * Fill the whole window/FS — no letterbox. FB width already matches
+	 * the aspect (320/384/426 × 200), so stretching to the window keeps
+	 * Doom pixel aspect and shows the wider view with no black bars.
 	 */
-	if (fullscreen) {
-		view_x = 0;
-		view_y = 0;
-		view_w = fw;
-		view_h = fh;
-	} else if (fw * 3 > fh * 4) {
-		view_h = fh;
-		view_w = (fh * 4) / 3;
-		view_x = (fw - view_w) / 2;
-		view_y = 0;
-	} else {
-		view_w = fw;
-		view_h = (fw * 3) / 4;
-		view_x = 0;
-		view_y = (fh - view_h) / 2;
-	}
+	view_x = 0;
+	view_y = 0;
+	view_w = fw;
+	view_h = fh;
 
 	glViewport(0, 0, fw, fh);
 	glClearColor(0.f, 0.f, 0.f, 1.f);
@@ -721,8 +737,11 @@ void I_InitGraphics(void)
 	glfwWindowHintString(GLFW_X11_INSTANCE_NAME, "linuxxdoom");
 #endif
 
+	if (display_aspect < 0 || display_aspect > 2)
+		display_aspect = 0;
+
 	ww = SCREENWIDTH * multiply;
-	wh = (int)(ww / DISPLAY_ASPECT + 0.5f);	/* window matches 4:3 display */
+	wh = (int)(ww / window_aspect() + 0.5f);	/* 4:3 / 16:9 / 16:10 window */
 	windowed_w = ww;
 	windowed_h = wh;
 
@@ -757,6 +776,7 @@ void I_InitGraphics(void)
 	glfwSetKeyCallback(window, key_cb);
 	glfwSetMouseButtonCallback(window, button_cb);
 	glfwSetCursorPosCallback(window, cursor_cb);
+	glfwSetScrollCallback(window, scroll_cb);
 	glfwSetWindowFocusCallback(window, focus_cb);
 	glfwSetJoystickCallback(joystick_cb);
 
@@ -781,7 +801,16 @@ void I_InitGraphics(void)
 		     SCREENWIDTH, SCREENHEIGHT, 0,
 		     GL_RGB, GL_UNSIGNED_BYTE, rgb);
 
-	printf("I_InitGraphics: GLFW %s (%dx%d window, 4:3 letterbox, %s)\n",
-	       glfwGetVersionString(), ww, wh,
-	       wayland() ? "Wayland" : "other");
+	{
+		const char *ar = "4:3";
+
+		if (display_aspect == 1)
+			ar = "16:9";
+		else if (display_aspect == 2)
+			ar = "16:10";
+		printf("I_InitGraphics: GLFW %s (%dx%d window, fb %dx%d %s, %s)\n",
+		       glfwGetVersionString(), ww, wh,
+		       SCREENWIDTH, SCREENHEIGHT, ar,
+		       wayland() ? "Wayland" : "other");
+	}
 }

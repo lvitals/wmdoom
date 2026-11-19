@@ -46,14 +46,22 @@ planefunction_t		ceilingfunc;
 //
 
 // Here comes the obnoxious "visplane".
-#define MAXVISPLANES	128
+/*
+ * Widescreen sees more geometry at once — vanilla 128 visplanes overflows
+ * and silently trashes the next BSS (floorclip), shredding the frame.
+ */
+#define MAXVISPLANES	512
 visplane_t		visplanes[MAXVISPLANES];
 visplane_t*		lastvisplane;
 visplane_t*		floorplane;
 visplane_t*		ceilingplane;
 
-// ?
-#define MAXOPENINGS	SCREENWIDTH*64
+/*
+ * Openings act like a column z-buffer. Vanilla SCREENWIDTH*64 is too small
+ * at 426-wide; overflow walks into floorclip/ceilingclip → vertical shred.
+ * SCREENWIDTH*SCREENHEIGHT is the safe upper bound (Boom).
+ */
+#define MAXOPENINGS	(MAXSCREENWIDTH * SCREENHEIGHT)
 short			openings[MAXOPENINGS];
 short*			lastopening;
 
@@ -63,8 +71,8 @@ short*			lastopening;
 //  floorclip starts out SCREENHEIGHT
 //  ceilingclip starts out -1
 //
-short			floorclip[SCREENWIDTH];
-short			ceilingclip[SCREENWIDTH];
+short			floorclip[MAXSCREENWIDTH];
+short			ceilingclip[MAXSCREENWIDTH];
 
 //
 // spanstart holds the start of a plane span
@@ -80,7 +88,7 @@ lighttable_t**		planezlight;
 fixed_t			planeheight;
 
 fixed_t			yslope[SCREENHEIGHT];
-fixed_t			distscale[SCREENWIDTH];
+fixed_t			distscale[MAXSCREENWIDTH];
 fixed_t			basexscale;
 fixed_t			baseyscale;
 

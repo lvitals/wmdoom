@@ -166,6 +166,8 @@ M_ReadFile
 int		usemouse;
 int		mouselook = 1;		/* mouse Y pitches view (freelook) */
 int		mouse_invert;		/* invert freelook Y */
+int		mouse_wheel_weapon = 1;	/* scroll cycles weapons */
+int		display_aspect;		/* 0=4:3, 1=16:9, 2=16:10 (window) */
 int		usejoystick;
 
 extern int	key_right;
@@ -260,9 +262,12 @@ default_t	defaults[] =
     {"use_mouse",&usemouse, 1},
     {"mouselook",&mouselook, 1},
     {"mouse_invert",&mouse_invert, 0},
+    {"mouse_wheel_weapon",&mouse_wheel_weapon, 1},
     {"mouseb_fire",&mousebfire,0},
     {"mouseb_strafe",&mousebstrafe,1},
     {"mouseb_forward",&mousebforward,2},
+
+    {"display_aspect",&display_aspect, 0},
 
     {"use_joystick",&usejoystick, 1},
     {"joyb_fire",&joybfire,0},

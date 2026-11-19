@@ -81,7 +81,11 @@ typedef	struct
 } cliprange_t;
 
 
-#define MAXSEGS		32
+/*
+ * Vanilla used 32 (barely enough for 320-wide). Widescreen needs
+ * viewwidth/2+1 entries or solidsegs overflows and shreds the frame.
+ */
+#define MAXSEGS		(MAXSCREENWIDTH/2 + 1)
 
 // newend is one past the last valid seg
 cliprange_t*	newend;

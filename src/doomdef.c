@@ -27,8 +27,36 @@
 #endif
 #include "doomdef.h"
 
-// Location for any defines turned variables.
+#include <stdio.h>
 
-// None.
+/* Runtime framebuffer width — 320 / 384 / 426 (see D_ApplyDisplayAspect). */
+int SCREENWIDTH = ORIGWIDTH;
+int wide_delta;
 
+extern int display_aspect;
+
+void
+D_ApplyDisplayAspect(void)
+{
+	switch (display_aspect) {
+	case 1:	/* 16:9 — 200 × (16/9) / (5/6 pixel aspect) ≈ 426 */
+		SCREENWIDTH = 426;
+		break;
+	case 2:	/* 16:10 ≈ 384 */
+		SCREENWIDTH = 384;
+		break;
+	default:
+		SCREENWIDTH = ORIGWIDTH;
+		break;
+	}
+	if (SCREENWIDTH > MAXSCREENWIDTH)
+		SCREENWIDTH = MAXSCREENWIDTH;
+	if (SCREENWIDTH < ORIGWIDTH)
+		SCREENWIDTH = ORIGWIDTH;
+	/* Keep even for column alignment. */
+	SCREENWIDTH &= ~1;
+	wide_delta = (SCREENWIDTH - ORIGWIDTH) / 2;
+	printf("D_ApplyDisplayAspect: %dx%d (wide_delta=%d)\n",
+	       SCREENWIDTH, SCREENHEIGHT, wide_delta);
+}
 

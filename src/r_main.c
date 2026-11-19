@@ -96,7 +96,7 @@ int			viewangletox[FINEANGLES/2];
 // The xtoviewangleangle[] table maps a screen pixel
 // to the lowest viewangle that maps back to x ranges
 // from clipangle to -clipangle.
-angle_t			xtoviewangle[SCREENWIDTH+1];
+angle_t			xtoviewangle[MAXSCREENWIDTH+1];
 
 
 // UNUSED.
@@ -682,7 +682,8 @@ void R_ExecuteSetViewSize (void)
     }
     else
     {
-	scaledviewwidth = setblocks*32;
+	/* setblocks*32 was for 320-wide; scale with SCREENWIDTH */
+	scaledviewwidth = setblocks * SCREENWIDTH / 10;
 	viewheight = (setblocks*168/10)&~7;
     }
     
@@ -714,9 +715,15 @@ void R_ExecuteSetViewSize (void)
 	
     R_InitTextureMapping ();
     
-    // psprite scales
-    pspritescale = FRACUNIT*viewwidth/SCREENWIDTH;
-    pspriteiscale = FRACUNIT*SCREENWIDTH/viewwidth;
+    /*
+     * Weapon sprites stay ORIGWIDTH-sized so they keep vanilla proportions
+     * on widescreen (only the world view gets wider).
+     */
+    if (viewwidth > ORIGWIDTH)
+	pspritescale = FRACUNIT;
+    else
+	pspritescale = FRACUNIT * viewwidth / ORIGWIDTH;
+    pspriteiscale = FixedDiv(FRACUNIT, pspritescale);
     
     // thing clipping
     for (i=0 ; i<viewwidth ; i++)

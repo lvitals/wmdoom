@@ -97,6 +97,8 @@ typedef enum
 // It will not work dynamically, see visplanes.
 //
 #define	BASE_WIDTH		320
+#define	ORIGWIDTH		320
+#define	ORIGHEIGHT		200
 
 // It is educational but futile to change this
 //  scaling e.g. to 2. Drawing of status bar,
@@ -105,13 +107,21 @@ typedef enum
 #define	SCREEN_MUL		1
 #define	INV_ASPECT_RATIO	0.625 // 0.75, ideally
 
-// Defines suck. C sucks.
-// C++ might sucks for OOP, but it sure is a better C.
-// So there.
-#define SCREENWIDTH  320
-//SCREEN_MUL*BASE_WIDTH //320
-#define SCREENHEIGHT 200
-//(int)(SCREEN_MUL*BASE_WIDTH*INV_ASPECT_RATIO) //200
+/*
+ * Native render is always 200 tall. Horizontal width depends on display
+ * aspect (set once at startup from display_aspect / ~/.doomrc):
+ *   4:3  → 320   16:10 → 384   16:9 → 426
+ * Arrays are sized to MAXSCREENWIDTH; gameplay/collisions stay map-based.
+ */
+#define MAXSCREENWIDTH		426
+#define SCREENHEIGHT		200
+
+extern int SCREENWIDTH;
+/* (SCREENWIDTH - ORIGWIDTH) / 2 — UI / status bar X origin on wide modes */
+extern int wide_delta;
+
+/* Apply display_aspect → SCREENWIDTH / wide_delta (call after M_LoadDefaults). */
+void D_ApplyDisplayAspect(void);
 
 
 

@@ -119,7 +119,9 @@ STlib_drawNum
     if (n->y - ST_Y < 0)
 	I_Error("drawNum: n->y - ST_Y < 0");
 
-    V_CopyRect(x, n->y - ST_Y, BG, w*numdigits, h, x, n->y, FG);
+    /* BG bar is at wide_delta; match V_DrawPatch's FG shift. */
+    V_CopyRect(x + wide_delta, n->y - ST_Y, BG, w*numdigits, h,
+	       x + wide_delta, n->y, FG);
 
     // if non-number, do not draw it
     if (num == 1994)
@@ -229,7 +231,8 @@ STlib_updateMultIcon
 	    if (y - ST_Y < 0)
 		I_Error("updateMultIcon: y - ST_Y < 0");
 
-	    V_CopyRect(x, y-ST_Y, BG, w, h, x, y, FG);
+	    V_CopyRect(x + wide_delta, y-ST_Y, BG, w, h,
+		       x + wide_delta, y, FG);
 	}
 	V_DrawPatch(mi->x, mi->y, FG, mi->p[*mi->inum]);
 	mi->oldinum = *mi->inum;
@@ -281,7 +284,8 @@ STlib_updateBinIcon
 	if (*bi->val)
 	    V_DrawPatch(bi->x, bi->y, FG, bi->p);
 	else
-	    V_CopyRect(x, y-ST_Y, BG, w, h, x, y, FG);
+	    V_CopyRect(x + wide_delta, y-ST_Y, BG, w, h,
+		       x + wide_delta, y, FG);
 
 	bi->oldval = *bi->val;
     }

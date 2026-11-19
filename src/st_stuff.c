@@ -81,6 +81,10 @@
 #define ST_TOGGLECHAT		KEY_ENTER
 
 // Location of status bar
+/*
+ * Widget coords stay in ORIGWIDTH space (0..319). V_DrawPatch shifts by
+ * wide_delta onto the real framebuffer so the bar stays centered.
+ */
 #define ST_X				0
 #define ST_X2				104
 
@@ -503,12 +507,17 @@ void ST_refreshBackground(void)
 
     if (st_statusbaron)
     {
-	V_DrawPatch(ST_X, 0, BG, sbar);
+	/* BG strip is SCREENWIDTH×ST_HEIGHT; bar graphic is 320 centered. */
+	if (wide_delta > 0)
+	    memset(screens[BG], 0, SCREENWIDTH * ST_HEIGHT);
+
+	/* scrn 4: no auto wide_delta — place the 320-wide bar ourselves. */
+	V_DrawPatch(wide_delta, 0, BG, sbar);
 
 	if (netgame)
-	    V_DrawPatch(ST_FX, 0, BG, faceback);
+	    V_DrawPatch(wide_delta + ST_FX, 0, BG, faceback);
 
-	V_CopyRect(ST_X, 0, BG, ST_WIDTH, ST_HEIGHT, ST_X, ST_Y, FG);
+	V_CopyRect(0, 0, BG, SCREENWIDTH, ST_HEIGHT, 0, ST_Y, FG);
     }
 
 }
@@ -1561,5 +1570,6 @@ void ST_Init (void)
 {
     veryfirsttime = 0;
     ST_loadData();
-    screens[4] = (byte *) Z_Malloc(ST_WIDTH*ST_HEIGHT, PU_STATIC, 0);
+    /* Full-width strip so pitch matches SCREENWIDTH used by V_DrawPatch. */
+    screens[4] = (byte *) Z_Malloc(SCREENWIDTH * ST_HEIGHT, PU_STATIC, 0);
 }

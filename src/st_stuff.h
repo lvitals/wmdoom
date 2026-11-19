@@ -29,8 +29,9 @@
 
 // Size of statusbar.
 // Now sensitive for scaling.
+// ST graphic is always ORIGWIDTH (320); centered when SCREENWIDTH is wider.
 #define ST_HEIGHT	32*SCREEN_MUL
-#define ST_WIDTH	SCREENWIDTH
+#define ST_WIDTH	ORIGWIDTH
 #define ST_Y		(SCREENHEIGHT - ST_HEIGHT)
 
 

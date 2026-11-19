@@ -58,6 +58,7 @@
 // Data.
 #include "dstrings.h"
 #include "sounds.h"
+#include "d_items.h"
 
 // SKY handling - still the wrong place.
 #include "r_data.h"
@@ -69,6 +70,11 @@
 
 extern int	usemouse;
 extern int	usejoystick;
+extern int	mouse_wheel_weapon;
+extern boolean	menuactive;
+
+/* Scroll wheel: -1 previous, +1 next; set from i_video, eaten in G_BuildTiccmd. */
+int		next_weapon;
 
 #define SAVEGAMESIZE	0x2c000
 #define SAVESTRINGSIZE	24
@@ -427,6 +433,52 @@ void G_BuildTiccmd (ticcmd_t* cmd)
 	    cmd->buttons |= i<<BT_WEAPONSHIFT; 
 	    break; 
 	}
+
+    /*
+     * Mouse wheel weapon cycle (optional). Picks the next owned weapon with
+     * ammo and sets pendingweapon directly so SSG/chainsaw work (BT_CHANGE
+     * is only 3 bits and cannot encode wp_supershotgun).
+     */
+    if (next_weapon && usemouse && mouse_wheel_weapon
+	&& gamestate == GS_LEVEL && !demoplayback && !menuactive)
+    {
+	static const weapontype_t order[] = {
+	    wp_fist, wp_chainsaw, wp_pistol, wp_shotgun, wp_supershotgun,
+	    wp_chaingun, wp_missile, wp_plasma, wp_bfg
+	};
+	player_t *pl = &players[consoleplayer];
+	int start, idx, step, n = (int)(sizeof(order) / sizeof(order[0]));
+	weapontype_t cur = (pl->pendingweapon != wp_nochange)
+	    ? pl->pendingweapon : pl->readyweapon;
+
+	step = (next_weapon > 0) ? 1 : -1;
+	next_weapon = 0;
+	start = 0;
+	for (i = 0; i < n; i++) {
+	    if (order[i] == cur) {
+		start = i;
+		break;
+	    }
+	}
+	for (i = 1; i <= n; i++) {
+	    weapontype_t w;
+	    ammotype_t ammo;
+
+	    idx = (start + step * i + n * 16) % n;
+	    w = order[idx];
+	    if (!pl->weaponowned[w])
+		continue;
+	    if ((w == wp_plasma || w == wp_bfg) && gamemode == shareware)
+		continue;
+	    if (w == wp_supershotgun && gamemode != commercial)
+		continue;
+	    ammo = weaponinfo[w].ammo;
+	    if (ammo != am_noammo && pl->ammo[ammo] <= 0)
+		continue;
+	    pl->pendingweapon = w;
+	    break;
+	}
+    }
     
     // mouse
     if (mousebuttons[mousebforward]) 

@@ -284,7 +284,7 @@ void D_Display (void)
     }
 
     // see if the border needs to be updated to the screen
-    if (gamestate == GS_LEVEL && !automapactive && scaledviewwidth != 320)
+    if (gamestate == GS_LEVEL && !automapactive && scaledviewwidth != SCREENWIDTH)
     {
 	if (menuactive || menuactivestate || !viewactivestate)
 	    borderdrawcount = 3;
@@ -1236,12 +1236,13 @@ void D_DoomMain (void)
 	autostart = true;
     }
     
-    // init subsystems
-    printf ("V_Init: allocate screens.\n");
-    V_Init ();
-
+    /* Defaults first so display_aspect can size the framebuffer. */
     printf ("M_LoadDefaults: Load system defaults.\n");
-    M_LoadDefaults ();              // load before initing other systems
+    M_LoadDefaults ();
+    D_ApplyDisplayAspect ();
+
+    printf ("V_Init: allocate screens (%dx%d).\n", SCREENWIDTH, SCREENHEIGHT);
+    V_Init ();
 
     printf ("Z_Init: Init zone memory allocation daemon. \n");
     Z_Init ();

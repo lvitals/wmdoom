@@ -36,7 +36,7 @@
 #include "v_video.h"
 
 
-// Each screen is [SCREENWIDTH*SCREENHEIGHT]; 
+/* Each screen is [SCREENWIDTH*SCREENHEIGHT] (pitch = runtime SCREENWIDTH). */
 byte*				screens[5];	
  
 int				dirtybox[4]; 
@@ -213,7 +213,14 @@ V_DrawPatch
     int		w; 
 	 
     y -= SHORT(patch->topoffset); 
-    x -= SHORT(patch->leftoffset); 
+    x -= SHORT(patch->leftoffset);
+    /*
+     * UI patches are authored for 320-wide. On 16:9 / 16:10, shift FG draws
+     * into the center so HUD/menus keep original proportions. Screens 1/4
+     * use absolute coords (bezel / status BG).
+     */
+    if (scrn == 0 && wide_delta)
+	x += wide_delta;
 #ifdef RANGECHECK 
     if (x<0
 	||x+SHORT(patch->width) >SCREENWIDTH
@@ -280,7 +287,9 @@ V_DrawPatchFlipped
     int		w; 
 	 
     y -= SHORT(patch->topoffset); 
-    x -= SHORT(patch->leftoffset); 
+    x -= SHORT(patch->leftoffset);
+    if (scrn == 0 && wide_delta)
+	x += wide_delta;
 #ifdef RANGECHECK 
     if (x<0
 	||x+SHORT(patch->width) >SCREENWIDTH
@@ -479,11 +488,12 @@ void V_Init (void)
 { 
     int		i;
     byte*	base;
+    int		pix;
 		
-    // stick these in low dos memory on PCs
-
-    base = I_AllocLow (SCREENWIDTH*SCREENHEIGHT*4);
+    /* Allocate for the runtime width (set by D_ApplyDisplayAspect). */
+    pix = SCREENWIDTH * SCREENHEIGHT;
+    base = I_AllocLow (pix * 4);
 
     for (i=0 ; i<4 ; i++)
-	screens[i] = base + i*SCREENWIDTH*SCREENHEIGHT;
+	screens[i] = base + i * pix;
 }

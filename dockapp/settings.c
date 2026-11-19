@@ -67,15 +67,15 @@ typedef struct {
 	WMLabel *keyHint, *keyCurrent;
 	WMButton *captureBtn;
 	/* Mouse */
-	WMButton *useMouse, *freelook, *invertY;
+	WMButton *useMouse, *freelook, *invertY, *wheelWeapon;
 	WMLabel *sensLabel, *sensLow, *sensHigh;
 	WMSlider *sens;
 	WMPopUpButton *mbFire, *mbStrafe, *mbForward;
 	WMLabel *mbFireL, *mbStrafeL, *mbForwardL;
 	/* Video */
-	WMLabel *scrLabel, *gammaLabel, *detailLabel;
+	WMLabel *scrLabel, *gammaLabel, *detailLabel, *aspectLabel;
 	WMSlider *screenblocks, *gamma;
-	WMPopUpButton *detail;
+	WMPopUpButton *detail, *aspect;
 	WMButton *showMessages;
 	/* Audio */
 	WMLabel *sfxLabel, *musLabel, *chanLabel;
@@ -111,6 +111,7 @@ static ActionBind binds[NACTS] = {
 static int cfg_usemouse = 1;
 static int cfg_mouselook = 1;
 static int cfg_mouse_invert;
+static int cfg_mouse_wheel_weapon = 1;
 static int cfg_mouse_sensitivity = 5;
 static int cfg_mouseb_fire;
 static int cfg_mouseb_strafe = 1;
@@ -119,6 +120,7 @@ static int cfg_screenblocks = 9;
 static int cfg_detaillevel;
 static int cfg_usegamma;
 static int cfg_show_messages = 1;
+static int cfg_display_aspect;	/* 0=4:3, 1=16:9, 2=16:10 */
 static int cfg_sfx_volume = 8;
 static int cfg_music_volume = 8;
 static int cfg_snd_channels = 8;
@@ -127,6 +129,7 @@ static RcInt rc_ints[] = {
 	{ "use_mouse", &cfg_usemouse, 1 },
 	{ "mouselook", &cfg_mouselook, 1 },
 	{ "mouse_invert", &cfg_mouse_invert, 0 },
+	{ "mouse_wheel_weapon", &cfg_mouse_wheel_weapon, 1 },
 	{ "mouse_sensitivity", &cfg_mouse_sensitivity, 5 },
 	{ "mouseb_fire", &cfg_mouseb_fire, 0 },
 	{ "mouseb_strafe", &cfg_mouseb_strafe, 1 },
@@ -135,6 +138,7 @@ static RcInt rc_ints[] = {
 	{ "detaillevel", &cfg_detaillevel, 0 },
 	{ "usegamma", &cfg_usegamma, 0 },
 	{ "show_messages", &cfg_show_messages, 1 },
+	{ "display_aspect", &cfg_display_aspect, 0 },
 	{ "sfx_volume", &cfg_sfx_volume, 8 },
 	{ "music_volume", &cfg_music_volume, 8 },
 	{ "snd_channels", &cfg_snd_channels, 8 },
@@ -242,6 +246,8 @@ clamp_cfg(void)
 	if (cfg_mouseb_fire < 0 || cfg_mouseb_fire > 2) cfg_mouseb_fire = 0;
 	if (cfg_mouseb_strafe < 0 || cfg_mouseb_strafe > 2) cfg_mouseb_strafe = 1;
 	if (cfg_mouseb_forward < 0 || cfg_mouseb_forward > 2) cfg_mouseb_forward = 2;
+	if (cfg_mouse_wheel_weapon) cfg_mouse_wheel_weapon = 1;
+	if (cfg_display_aspect < 0 || cfg_display_aspect > 2) cfg_display_aspect = 0;
 }
 
 static void
@@ -604,6 +610,7 @@ sync_ui_to_cfg(void)
 	cfg_usemouse = WMGetButtonSelected(ui.useMouse) ? 1 : 0;
 	cfg_mouselook = WMGetButtonSelected(ui.freelook) ? 1 : 0;
 	cfg_mouse_invert = WMGetButtonSelected(ui.invertY) ? 1 : 0;
+	cfg_mouse_wheel_weapon = WMGetButtonSelected(ui.wheelWeapon) ? 1 : 0;
 	cfg_mouse_sensitivity = WMGetSliderValue(ui.sens);
 	cfg_mouseb_fire = WMGetPopUpButtonSelectedItem(ui.mbFire);
 	cfg_mouseb_strafe = WMGetPopUpButtonSelectedItem(ui.mbStrafe);
@@ -611,6 +618,7 @@ sync_ui_to_cfg(void)
 	cfg_screenblocks = WMGetSliderValue(ui.screenblocks);
 	cfg_usegamma = WMGetSliderValue(ui.gamma);
 	cfg_detaillevel = WMGetPopUpButtonSelectedItem(ui.detail);
+	cfg_display_aspect = WMGetPopUpButtonSelectedItem(ui.aspect);
 	cfg_show_messages = WMGetButtonSelected(ui.showMessages) ? 1 : 0;
 	cfg_sfx_volume = WMGetSliderValue(ui.sfxVol);
 	cfg_music_volume = WMGetSliderValue(ui.musVol);
@@ -624,6 +632,7 @@ sync_cfg_to_ui(void)
 	WMSetButtonSelected(ui.useMouse, cfg_usemouse);
 	WMSetButtonSelected(ui.freelook, cfg_mouselook);
 	WMSetButtonSelected(ui.invertY, cfg_mouse_invert);
+	WMSetButtonSelected(ui.wheelWeapon, cfg_mouse_wheel_weapon);
 	WMSetSliderValue(ui.sens, cfg_mouse_sensitivity);
 	WMSetPopUpButtonSelectedItem(ui.mbFire, cfg_mouseb_fire);
 	WMSetPopUpButtonSelectedItem(ui.mbStrafe, cfg_mouseb_strafe);
@@ -631,6 +640,7 @@ sync_cfg_to_ui(void)
 	WMSetSliderValue(ui.screenblocks, cfg_screenblocks);
 	WMSetSliderValue(ui.gamma, cfg_usegamma);
 	WMSetPopUpButtonSelectedItem(ui.detail, cfg_detaillevel);
+	WMSetPopUpButtonSelectedItem(ui.aspect, cfg_display_aspect);
 	WMSetButtonSelected(ui.showMessages, cfg_show_messages);
 	WMSetSliderValue(ui.sfxVol, cfg_sfx_volume);
 	WMSetSliderValue(ui.musVol, cfg_music_volume);
@@ -876,7 +886,8 @@ layout_settings(void)
 	y = 12;
 	WMMoveWidget(ui.useMouse, 16, y); WMResizeWidget(ui.useMouse, pw - 32, 24); y += 32;
 	WMMoveWidget(ui.freelook, 16, y); WMResizeWidget(ui.freelook, pw - 32, 24); y += 32;
-	WMMoveWidget(ui.invertY, 16, y); WMResizeWidget(ui.invertY, pw - 32, 24); y += 36;
+	WMMoveWidget(ui.invertY, 16, y); WMResizeWidget(ui.invertY, pw - 32, 24); y += 32;
+	WMMoveWidget(ui.wheelWeapon, 16, y); WMResizeWidget(ui.wheelWeapon, pw - 32, 24); y += 36;
 	WMMoveWidget(ui.sensLabel, 16, y); WMResizeWidget(ui.sensLabel, pw - 32, 20); y += 24;
 	WMMoveWidget(ui.sensLow, 16, y + 2); WMResizeWidget(ui.sensLow, 40, 20);
 	WMMoveWidget(ui.sensHigh, pw - 56, y + 2); WMResizeWidget(ui.sensHigh, 40, 20);
@@ -892,6 +903,8 @@ layout_settings(void)
 	size = WMGetViewSize(WMWidgetView(ui.videoPage));
 	pw = (int)size.width;
 	y = 12;
+	WMMoveWidget(ui.aspectLabel, 16, y); WMResizeWidget(ui.aspectLabel, 100, 20);
+	WMMoveWidget(ui.aspect, 120, y); WMResizeWidget(ui.aspect, 200, 22); y += 36;
 	WMMoveWidget(ui.scrLabel, 16, y); WMResizeWidget(ui.scrLabel, pw - 32, 20); y += 24;
 	WMMoveWidget(ui.screenblocks, 16, y); WMResizeWidget(ui.screenblocks, pw - 32, 24); y += 36;
 	WMMoveWidget(ui.detailLabel, 16, y); WMResizeWidget(ui.detailLabel, 80, 20);
@@ -978,6 +991,8 @@ build_window(DockApp *app)
 	WMSetButtonText(ui.freelook, "Free look (all directions)");
 	ui.invertY = WMCreateButton(ui.mousePage, WBTSwitch);
 	WMSetButtonText(ui.invertY, "Invert look Y");
+	ui.wheelWeapon = WMCreateButton(ui.mousePage, WBTSwitch);
+	WMSetButtonText(ui.wheelWeapon, "Mouse wheel cycles weapons");
 	ui.sensLabel = WMCreateLabel(ui.mousePage);
 	ui.sensLow = WMCreateLabel(ui.mousePage);
 	WMSetLabelText(ui.sensLow, "Low");
@@ -1002,6 +1017,12 @@ build_window(DockApp *app)
 	ui.mbForward = make_mouse_btn_popup(ui.mousePage);
 
 	/* Video */
+	ui.aspectLabel = WMCreateLabel(ui.videoPage);
+	WMSetLabelText(ui.aspectLabel, "Aspect ratio");
+	ui.aspect = WMCreatePopUpButton(ui.videoPage);
+	WMAddPopUpButtonItem(ui.aspect, "4:3 (original)");
+	WMAddPopUpButtonItem(ui.aspect, "16:9 (wider view)");
+	WMAddPopUpButtonItem(ui.aspect, "16:10 (wider view)");
 	ui.scrLabel = WMCreateLabel(ui.videoPage);
 	ui.screenblocks = WMCreateSlider(ui.videoPage);
 	WMSetSliderMinValue(ui.screenblocks, 3);

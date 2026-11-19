@@ -52,7 +52,8 @@
 #define SIL_TOP			2
 #define SIL_BOTH		3
 
-#define MAXDRAWSEGS		256
+/* More segs visible on widescreen views */
+#define MAXDRAWSEGS		512
 
 
 
@@ -470,11 +471,11 @@ typedef struct
   byte		pad1;
   // Here lies the rub for all
   //  dynamic resize/change of resolution.
-  byte		top[SCREENWIDTH];
+  byte		top[MAXSCREENWIDTH];
   byte		pad2;
   byte		pad3;
   // See above.
-  byte		bottom[SCREENWIDTH];
+  byte		bottom[MAXSCREENWIDTH];
   byte		pad4;
 
 } visplane_t;
