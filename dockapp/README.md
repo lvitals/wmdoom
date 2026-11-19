@@ -5,10 +5,13 @@ Dockapp do marine do Doom para o Waymaker.
 | Arquivo | Função |
 |---|---|
 | `wmdoom.c` | tile na Dock; clique abre o jogo; botão do meio escolhe IWAD |
-| `doomface.c` | lê `STF*` + `PLAYPAL` do IWAD (ou TITLE se não houver faces) |
+| `doomface.c` | extrai `STF*`+`PLAYPAL` do IWAD → cache `.face` único; desenha na dock |
 | `wadlib.c` | lista IWADs e title art para o preview nas Settings |
 | `host/` | canvas + dock host + cmdrun (vendored; sem tree do Waymaker) |
-| `faces/` | PNG de referência de todas as animações do rosto |
+| `faces/` | PNG de referência (opcional; runtime não usa) |
+
+Cache por IWAD: `~/.cache/wmdoom/<nome>-<mtime>-<size>.face` (paleta + frames 8-bit).
+Trocar o WAD regenera o cache automaticamente.
 
 ## Build
 

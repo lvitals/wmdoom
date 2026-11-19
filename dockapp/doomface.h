@@ -1,8 +1,9 @@
 /*
  * doomface.h -- Doom status-bar face frames from an IWAD (STF* lumps)
  *
- * Loads PLAYPAL + every STF patch, decodes columns to RGBA, and draws the
- * current frame onto a Canvas (nearest scale, centred).
+ * Extracts PLAYPAL + STF* from the selected IWAD into one compact .face
+ * cache (~/.cache/wmdoom/), then draws with nearest scale. Cache is
+ * rebuilt when the WAD changes (mtime/size).
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */

@@ -1,40 +1,57 @@
 /*
- * doomface.c -- decode Doom STF* face patches from an IWAD
+ * doomface.c -- Doom STF* faces for the dock
+ *
+ * Source of truth is always the IWAD (dynamic per game version). On first
+ * load we extract PLAYPAL + STF* into one compact .face cache under
+ * $XDG_CACHE_HOME/wmdoom/ (indexed 8-bit + shared palette). Later loads
+ * read the cache when the WAD mtime/size still match — same pixels, less
+ * CPU/RAM than re-parsing the WAD or shipping PNGs.
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "doomface.h"
 #include "wadlib.h"
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
+
+#define FACE_MAGIC		"WMFACE01"
+#define FACE_TRANSPARENT	0xFF
 
 typedef struct FaceFrame {
 	char name[9];
 	int w, h;
-	unsigned char *rgba;	/* w*h*4, straight RGBA; 0 alpha = empty */
+	unsigned char *pix;	/* w*h indices; FACE_TRANSPARENT = empty */
 } FaceFrame;
 
 struct DoomFace {
+	unsigned char pal[768];
+	int has_pal;
 	FaceFrame *frames;
 	int nframes;
 	int cur;
 	int seq_i;
-	int hold;		/* remaining ticks on current gesture */
+	int hold;
 	int *idle_seq;
 	int nidle;
 	int *run_seq;
 	int nrun;
-	int grin_idx;		/* STFEVL0, or -1 */
+	int grin_idx;
+	/* one RGBA buffer for the current frame (built on demand) */
+	unsigned char *rgba;
+	int rgba_cur;
+	int rgba_w, rgba_h;
 };
 
-/* ticks to hold a frame (caller advances once per ~200 ms) */
-#define HOLD_NORMAL	8	/* ~1.6 s between gesture swaps */
-#define HOLD_TURN	2	/* ~0.4 s when looking left/right */
-#define HOLD_GRIN	10	/* ~2 s excited smile on game start */
+#define HOLD_NORMAL	8
+#define HOLD_TURN	2
+#define HOLD_GRIN	10
 
 static int
 is_turn_name(const char *name)
@@ -43,7 +60,37 @@ is_turn_name(const char *name)
 		|| strncasecmp(name, "STFTR", 5) == 0;
 }
 
-static int read_all(const char *path, unsigned char **out, size_t *out_len)
+static uint32_t
+rd_u32(const unsigned char *p)
+{
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8)
+		| ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void
+wr_u32(unsigned char *p, uint32_t v)
+{
+	p[0] = (unsigned char)(v & 0xff);
+	p[1] = (unsigned char)((v >> 8) & 0xff);
+	p[2] = (unsigned char)((v >> 16) & 0xff);
+	p[3] = (unsigned char)((v >> 24) & 0xff);
+}
+
+static uint16_t
+rd_u16(const unsigned char *p)
+{
+	return (uint16_t)(p[0] | (p[1] << 8));
+}
+
+static void
+wr_u16(unsigned char *p, uint16_t v)
+{
+	p[0] = (unsigned char)(v & 0xff);
+	p[1] = (unsigned char)((v >> 8) & 0xff);
+}
+
+static int
+read_all(const char *path, unsigned char **out, size_t *out_len)
 {
 	FILE *f;
 	long n;
@@ -69,11 +116,57 @@ static int read_all(const char *path, unsigned char **out, size_t *out_len)
 	return 0;
 }
 
-static void
-decode_patch(const unsigned char *data, size_t len, const unsigned char *pal,
-	     FaceFrame *fr)
+static int
+wad_stamp(const char *path, uint32_t *mtime, uint32_t *size)
 {
-	int w, h, x, col, top, length, i, y, c, o;
+	struct stat st;
+
+	if (!path || stat(path, &st) != 0)
+		return 0;
+	*mtime = (uint32_t)st.st_mtime;
+	*size = (uint32_t)st.st_size;
+	return 1;
+}
+
+/* ~/.cache/wmdoom/<basename>-<mtime>-<size>.face */
+static int
+cache_path_for(const char *wad_path, char *out, size_t outlen)
+{
+	const char *home, *base, *cache;
+	char dir[512];
+	uint32_t mt = 0, sz = 0;
+	char name[128];
+
+	if (!wad_stamp(wad_path, &mt, &sz))
+		return 0;
+	base = strrchr(wad_path, '/');
+	base = base ? base + 1 : wad_path;
+	snprintf(name, sizeof(name), "%s", base);
+	{
+		char *dot = strrchr(name, '.');
+		if (dot)
+			*dot = '\0';
+	}
+
+	cache = getenv("XDG_CACHE_HOME");
+	if (cache && cache[0]) {
+		snprintf(dir, sizeof(dir), "%s/wmdoom", cache);
+	} else {
+		home = getenv("HOME");
+		if (!home || !home[0])
+			home = ".";
+		snprintf(dir, sizeof(dir), "%s/.cache/wmdoom", home);
+	}
+	mkdir(dir, 0755);
+	snprintf(out, outlen, "%s/%s-%08x-%08x.face", dir, name, mt, sz);
+	return 1;
+}
+
+static void
+decode_patch_indexed(const unsigned char *data, size_t len,
+		     FaceFrame *fr)
+{
+	int w, h, x, col, top, length, i, y;
 
 	if (len < 8)
 		return;
@@ -85,9 +178,10 @@ decode_patch(const unsigned char *data, size_t len, const unsigned char *pal,
 		return;
 	fr->w = w;
 	fr->h = h;
-	fr->rgba = calloc((size_t)w * (size_t)h * 4, 1);
-	if (!fr->rgba)
+	fr->pix = malloc((size_t)w * (size_t)h);
+	if (!fr->pix)
 		return;
+	memset(fr->pix, FACE_TRANSPARENT, (size_t)w * (size_t)h);
 
 	for (x = 0; x < w; x++) {
 		col = (int)(data[8 + 4 * x] | (data[9 + 4 * x] << 8)
@@ -103,22 +197,22 @@ decode_patch(const unsigned char *data, size_t len, const unsigned char *pal,
 			if ((size_t)col + 2 >= len)
 				break;
 			length = data[col++];
-			col++;	/* unused */
+			col++;
 			for (i = 0; i < length; i++) {
+				unsigned char c;
+
 				if ((size_t)col >= len)
 					break;
 				c = data[col++];
 				y = top + i;
 				if (y < 0 || y >= h)
 					continue;
-				o = (y * w + x) * 4;
-				fr->rgba[o + 0] = pal[c * 3 + 0];
-				fr->rgba[o + 1] = pal[c * 3 + 1];
-				fr->rgba[o + 2] = pal[c * 3 + 2];
-				fr->rgba[o + 3] = 255;
+				/* keep opaque Doom index; 0xFF reserved for empty */
+				fr->pix[y * w + x] = (c == FACE_TRANSPARENT)
+					? (unsigned char)254 : c;
 			}
 			if ((size_t)col < len)
-				col++;	/* unused */
+				col++;
 		}
 	}
 }
@@ -138,10 +232,6 @@ find_named(const FaceFrame *frames, int n, const char *name)
 static void
 build_sequences(DoomFace *df)
 {
-	/*
-	 * Idle: mostly centre / slight glance; turn left/right only rarely
-	 * so those frames are not on screen often.
-	 */
 	static const char *const idle_names[] = {
 		"STFST01", "STFST00", "STFST01", "STFST02",
 		"STFST01", "STFST00", "STFST01", "STFST02",
@@ -152,7 +242,6 @@ build_sequences(DoomFace *df)
 		"STFST01",
 		"STFTR00",
 	};
-	/* Running fallback when live sync is unavailable (no turn spam) */
 	static const char *const run_names[] = {
 		"STFEVL0",
 		"STFST00", "STFST01", "STFST02",
@@ -192,6 +281,7 @@ build_sequences(DoomFace *df)
 		df->cur = df->idle_seq[0];
 		df->hold = HOLD_NORMAL;
 	}
+	df->rgba_cur = -1;
 }
 
 static void
@@ -202,8 +292,146 @@ arm_hold(DoomFace *df)
 	df->hold = is_turn_name(df->frames[df->cur].name) ? HOLD_TURN : HOLD_NORMAL;
 }
 
-DoomFace *
-doomface_load(const char *wad_path)
+static void
+free_frames(DoomFace *df)
+{
+	int i;
+
+	if (!df || !df->frames)
+		return;
+	for (i = 0; i < df->nframes; i++)
+		free(df->frames[i].pix);
+	free(df->frames);
+	df->frames = NULL;
+	df->nframes = 0;
+}
+
+static int
+save_face_cache(const DoomFace *df, const char *wad_path, const char *cache)
+{
+	FILE *f;
+	unsigned char hdr[8 + 4 + 4 + 4 + 768];
+	uint32_t mt = 0, sz = 0;
+	int i;
+
+	if (!df || !cache || df->nframes < 1 || !df->has_pal)
+		return 0;
+	if (!wad_stamp(wad_path, &mt, &sz))
+		return 0;
+
+	f = fopen(cache, "wb");
+	if (!f)
+		return 0;
+
+	memset(hdr, 0, sizeof(hdr));
+	memcpy(hdr, FACE_MAGIC, 8);
+	wr_u32(hdr + 8, mt);
+	wr_u32(hdr + 12, sz);
+	wr_u32(hdr + 16, (uint32_t)df->nframes);
+	memcpy(hdr + 20, df->pal, 768);
+	if (fwrite(hdr, 1, sizeof(hdr), f) != sizeof(hdr)) {
+		fclose(f);
+		remove(cache);
+		return 0;
+	}
+
+	for (i = 0; i < df->nframes; i++) {
+		unsigned char meta[8 + 2 + 2];
+		const FaceFrame *fr = &df->frames[i];
+		size_t nbytes;
+
+		memset(meta, 0, sizeof(meta));
+		memcpy(meta, fr->name, 8);
+		wr_u16(meta + 8, (uint16_t)fr->w);
+		wr_u16(meta + 10, (uint16_t)fr->h);
+		nbytes = (size_t)fr->w * (size_t)fr->h;
+		if (fwrite(meta, 1, sizeof(meta), f) != sizeof(meta)
+		    || !fr->pix
+		    || fwrite(fr->pix, 1, nbytes, f) != nbytes) {
+			fclose(f);
+			remove(cache);
+			return 0;
+		}
+	}
+	fclose(f);
+	return 1;
+}
+
+static DoomFace *
+load_face_cache(const char *wad_path, const char *cache)
+{
+	unsigned char *buf = NULL;
+	size_t len = 0, off;
+	uint32_t mt = 0, sz = 0, nframes, want_mt, want_sz;
+	DoomFace *df;
+	unsigned i;
+
+	if (!wad_stamp(wad_path, &want_mt, &want_sz))
+		return NULL;
+	if (read_all(cache, &buf, &len) != 0)
+		return NULL;
+	if (len < 8 + 4 + 4 + 4 + 768 || memcmp(buf, FACE_MAGIC, 8) != 0) {
+		free(buf);
+		return NULL;
+	}
+	mt = rd_u32(buf + 8);
+	sz = rd_u32(buf + 12);
+	nframes = rd_u32(buf + 16);
+	if (mt != want_mt || sz != want_sz || nframes < 1 || nframes > 512) {
+		free(buf);
+		return NULL;
+	}
+
+	df = calloc(1, sizeof(*df));
+	if (!df) {
+		free(buf);
+		return NULL;
+	}
+	memcpy(df->pal, buf + 20, 768);
+	df->has_pal = 1;
+	df->frames = calloc(nframes, sizeof(*df->frames));
+	if (!df->frames) {
+		free(buf);
+		free(df);
+		return NULL;
+	}
+
+	off = 8 + 4 + 4 + 4 + 768;
+	for (i = 0; i < nframes; i++) {
+		FaceFrame *fr = &df->frames[i];
+		size_t nbytes;
+
+		if (off + 12 > len)
+			goto fail;
+		memcpy(fr->name, buf + off, 8);
+		fr->name[8] = '\0';
+		fr->w = (int)rd_u16(buf + off + 8);
+		fr->h = (int)rd_u16(buf + off + 10);
+		off += 12;
+		if (fr->w < 1 || fr->h < 1 || fr->w > 256 || fr->h > 256)
+			goto fail;
+		nbytes = (size_t)fr->w * (size_t)fr->h;
+		if (off + nbytes > len)
+			goto fail;
+		fr->pix = malloc(nbytes);
+		if (!fr->pix)
+			goto fail;
+		memcpy(fr->pix, buf + off, nbytes);
+		off += nbytes;
+		df->nframes++;
+	}
+	free(buf);
+	build_sequences(df);
+	return df;
+
+fail:
+	free(buf);
+	doomface_destroy(df);
+	return NULL;
+}
+
+static DoomFace *
+extract_from_wad(const char *wad_path)
 {
 	DoomFace *df;
 	unsigned char *wad = NULL;
@@ -226,7 +454,6 @@ doomface_load(const char *wad_path)
 		return NULL;
 	}
 
-	/* PLAYPAL when present (classic Doom); Doom 64 has none */
 	for (i = 0; i < num; i++) {
 		unsigned off, size;
 		char name[9];
@@ -250,6 +477,8 @@ doomface_load(const char *wad_path)
 	}
 
 	if (pal) {
+		memcpy(df->pal, pal, 768);
+		df->has_pal = 1;
 		for (i = 0; i < num; i++) {
 			unsigned off, size;
 			char name[9];
@@ -267,15 +496,15 @@ doomface_load(const char *wad_path)
 
 			memset(&fr, 0, sizeof(fr));
 			memcpy(fr.name, name, 8);
-			decode_patch(wad + off, size, pal, &fr);
-			if (!fr.rgba)
+			decode_patch_indexed(wad + off, size, &fr);
+			if (!fr.pix)
 				continue;
 
 			if (df->nframes >= cap) {
 				cap = cap ? cap * 2 : 64;
 				tmp = realloc(df->frames, (size_t)cap * sizeof(*tmp));
 				if (!tmp) {
-					free(fr.rgba);
+					free(fr.pix);
 					break;
 				}
 				df->frames = tmp;
@@ -285,38 +514,41 @@ doomface_load(const char *wad_path)
 	}
 	free(wad);
 
-	/*
-	 * No STF* faces (e.g. Doom 64): synthesize one frame from TITLEPIC
-	 * or TITLE so the dock still shows something for that IWAD.
-	 */
+	/* No STF* (e.g. Doom 64): one RGB frame from TITLE — not cached as .face */
 	if (df->nframes < 1) {
 		unsigned char *trgb = NULL;
 		int tw = 0, th = 0;
 		FaceFrame fr;
 
 		if (wadlib_load_title(wad_path, &trgb, &tw, &th) && trgb) {
+			size_t n = (size_t)tw * (size_t)th;
+			int p;
+
 			memset(&fr, 0, sizeof(fr));
 			snprintf(fr.name, sizeof(fr.name), "TITLE");
 			fr.w = tw;
 			fr.h = th;
-			fr.rgba = calloc((size_t)tw * (size_t)th * 4, 1);
-			if (fr.rgba) {
-				int p;
-
-				for (p = 0; p < tw * th; p++) {
-					fr.rgba[p * 4 + 0] = trgb[p * 3 + 0];
-					fr.rgba[p * 4 + 1] = trgb[p * 3 + 1];
-					fr.rgba[p * 4 + 2] = trgb[p * 3 + 2];
-					fr.rgba[p * 4 + 3] = 255;
+			/* store as fake indexed via expanded rgba path: keep RGB in pix as triples? 
+			 * Simpler: build a private 256 grey+color pal from unique colors is heavy.
+			 * Keep TITLE as RGBA-only via pix unused and a side buffer — use has_pal=0
+			 * and store R,G,B,A packed in a flat buffer pointed by pix (4 bytes/px). */
+			fr.pix = malloc(n * 4);
+			if (fr.pix) {
+				for (p = 0; p < (int)n; p++) {
+					fr.pix[p * 4 + 0] = trgb[p * 3 + 0];
+					fr.pix[p * 4 + 1] = trgb[p * 3 + 1];
+					fr.pix[p * 4 + 2] = trgb[p * 3 + 2];
+					fr.pix[p * 4 + 3] = 255;
 				}
 				df->frames = malloc(sizeof(*df->frames));
 				if (df->frames) {
 					df->frames[0] = fr;
 					df->nframes = 1;
+					df->has_pal = 0;
 					df->cur = 0;
 					df->grin_idx = 0;
 				} else {
-					free(fr.rgba);
+					free(fr.pix);
 				}
 			}
 			free(trgb);
@@ -331,18 +563,40 @@ doomface_load(const char *wad_path)
 	return df;
 }
 
+DoomFace *
+doomface_load(const char *wad_path)
+{
+	char cache[768];
+	DoomFace *df;
+
+	if (!wad_path || !wad_path[0])
+		return NULL;
+
+	if (cache_path_for(wad_path, cache, sizeof(cache))) {
+		df = load_face_cache(wad_path, cache);
+		if (df)
+			return df;
+	}
+
+	df = extract_from_wad(wad_path);
+	if (!df)
+		return NULL;
+
+	if (df->has_pal && cache[0])
+		save_face_cache(df, wad_path, cache);
+
+	return df;
+}
+
 void
 doomface_destroy(DoomFace *df)
 {
-	int i;
-
 	if (!df)
 		return;
-	for (i = 0; i < df->nframes; i++)
-		free(df->frames[i].rgba);
-	free(df->frames);
+	free_frames(df);
 	free(df->idle_seq);
 	free(df->run_seq);
+	free(df->rgba);
 	free(df);
 }
 
@@ -360,6 +614,7 @@ doomface_set(DoomFace *df, int index)
 	if (index < 0)
 		index = 0;
 	df->cur = index % df->nframes;
+	df->rgba_cur = -1;
 	arm_hold(df);
 	return df->cur;
 }
@@ -375,7 +630,8 @@ doomface_set_name(DoomFace *df, const char *name)
 	if (idx < 0)
 		return 0;
 	df->cur = idx;
-	df->hold = 0;	/* live sync / explicit set: next advance may move */
+	df->hold = 0;
+	df->rgba_cur = -1;
 	return 1;
 }
 
@@ -390,8 +646,10 @@ doomface_grin(DoomFace *df)
 {
 	if (!df)
 		return;
-	if (df->grin_idx >= 0)
+	if (df->grin_idx >= 0) {
 		df->cur = df->grin_idx;
+		df->rgba_cur = -1;
+	}
 	df->hold = HOLD_GRIN;
 	df->seq_i = 0;
 }
@@ -408,8 +666,10 @@ doomface_idle_reset(DoomFace *df)
 	if (!df)
 		return;
 	df->seq_i = 0;
-	if (df->nidle > 0)
+	if (df->nidle > 0) {
 		df->cur = df->idle_seq[0];
+		df->rgba_cur = -1;
+	}
 	arm_hold(df);
 }
 
@@ -419,11 +679,11 @@ doomface_run_reset(DoomFace *df)
 	if (!df)
 		return;
 	df->seq_i = 0;
-	/* open with the excited grin when the game starts */
 	if (df->grin_idx >= 0)
 		df->cur = df->grin_idx;
 	else if (df->nrun > 0)
 		df->cur = df->run_seq[0];
+	df->rgba_cur = -1;
 	df->hold = HOLD_GRIN;
 }
 
@@ -447,11 +707,13 @@ doomface_advance(DoomFace *df, int running)
 		n = df->nidle;
 	} else {
 		df->cur = (df->cur + 1) % df->nframes;
+		df->rgba_cur = -1;
 		arm_hold(df);
 		return;
 	}
 	df->seq_i = (df->seq_i + 1) % n;
 	df->cur = seq[df->seq_i];
+	df->rgba_cur = -1;
 	arm_hold(df);
 }
 
@@ -469,37 +731,86 @@ premul(unsigned char r, unsigned char g, unsigned char b, unsigned char a)
 		| (uint32_t)((b * a + 127) / 255);
 }
 
-void
-doomface_draw(const DoomFace *df, Canvas *cv, int bezel)
+/* Expand current indexed frame to rgba cache (TITLE already RGBA in pix). */
+static int
+ensure_rgba(DoomFace *df)
 {
 	const FaceFrame *fr;
+	int n, i;
+
+	if (!df || df->nframes < 1)
+		return 0;
+	if (df->rgba && df->rgba_cur == df->cur)
+		return 1;
+
+	fr = &df->frames[df->cur];
+	if (!fr->pix || fr->w < 1 || fr->h < 1)
+		return 0;
+
+	n = fr->w * fr->h;
+	free(df->rgba);
+	df->rgba = malloc((size_t)n * 4);
+	if (!df->rgba)
+		return 0;
+	df->rgba_w = fr->w;
+	df->rgba_h = fr->h;
+	df->rgba_cur = df->cur;
+
+	if (!df->has_pal) {
+		memcpy(df->rgba, fr->pix, (size_t)n * 4);
+		return 1;
+	}
+
+	for (i = 0; i < n; i++) {
+		unsigned char c = fr->pix[i];
+
+		if (c == FACE_TRANSPARENT) {
+			df->rgba[i * 4 + 0] = 0;
+			df->rgba[i * 4 + 1] = 0;
+			df->rgba[i * 4 + 2] = 0;
+			df->rgba[i * 4 + 3] = 0;
+		} else {
+			df->rgba[i * 4 + 0] = df->pal[c * 3 + 0];
+			df->rgba[i * 4 + 1] = df->pal[c * 3 + 1];
+			df->rgba[i * 4 + 2] = df->pal[c * 3 + 2];
+			df->rgba[i * 4 + 3] = 255;
+		}
+	}
+	return 1;
+}
+
+void
+doomface_draw(const DoomFace *df_const, Canvas *cv, int bezel)
+{
+	DoomFace *df = (DoomFace *)df_const;
 	double cw, ch, inset, scale, dw, dh, ox, oy;
 	int x, y, sx, sy, src_x, src_y, o;
 	unsigned char r, g, b, a;
 	uint32_t *pix;
+	int fw, fh;
 
 	(void)bezel;
 
 	if (!df || !cv || df->nframes < 1)
 		return;
-	fr = &df->frames[df->cur];
-	if (!fr->rgba || fr->w < 1 || fr->h < 1)
+	if (!ensure_rgba(df))
 		return;
 
+	fw = df->rgba_w;
+	fh = df->rgba_h;
 	cw = canvas_width(cv);
 	ch = canvas_height(cv);
 
-	/* transparent — dock theme shows through (host already cleared to 0) */
 	canvas_clear(cv, 0);
 
 	inset = 4.0;
-	scale = (cw - 2 * inset) / (double)fr->w;
-	if ((ch - 2 * inset) / (double)fr->h < scale)
-		scale = (ch - 2 * inset) / (double)fr->h;
+	scale = (cw - 2 * inset) / (double)fw;
+	if ((ch - 2 * inset) / (double)fh < scale)
+		scale = (ch - 2 * inset) / (double)fh;
 	if (scale < 1.0)
 		scale = 1.0;
-	dw = fr->w * scale;
-	dh = fr->h * scale;
+	dw = fw * scale;
+	dh = fh * scale;
 	ox = (cw - dw) * 0.5;
 	oy = (ch - dh) * 0.5;
 
@@ -509,22 +820,22 @@ doomface_draw(const DoomFace *df, Canvas *cv, int bezel)
 		if (sy < 0 || sy >= (int)cv->height)
 			continue;
 		src_y = (int)(y / scale);
-		if (src_y >= fr->h)
-			src_y = fr->h - 1;
+		if (src_y >= fh)
+			src_y = fh - 1;
 		for (x = 0; x < (int)dw; x++) {
 			sx = (int)(ox + x);
 			if (sx < 0 || sx >= (int)cv->width)
 				continue;
 			src_x = (int)(x / scale);
-			if (src_x >= fr->w)
-				src_x = fr->w - 1;
-			o = (src_y * fr->w + src_x) * 4;
-			a = fr->rgba[o + 3];
+			if (src_x >= fw)
+				src_x = fw - 1;
+			o = (src_y * fw + src_x) * 4;
+			a = df->rgba[o + 3];
 			if (!a)
 				continue;
-			r = fr->rgba[o + 0];
-			g = fr->rgba[o + 1];
-			b = fr->rgba[o + 2];
+			r = df->rgba[o + 0];
+			g = df->rgba[o + 1];
+			b = df->rgba[o + 2];
 			pix[(size_t)sy * cv->width + (size_t)sx] = premul(r, g, b, a);
 		}
 	}
