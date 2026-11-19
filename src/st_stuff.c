@@ -502,14 +502,52 @@ extern char*	mapnames[];
 //
 void ST_Stop(void);
 
+/*
+ * Fill status-bar pillarboxes with STBAR metal grain (same PLAYPAL
+ * grays). Speckle via hash — no column tiling (that caused vertical
+ * seams and cloned HEALTH "H" glyphs).
+ */
+static void
+ST_fillMetalSides
+( int		x0,
+  int		x1 )
+{
+    /* Weighted toward common STBAR stone tones (≈101–106). */
+    static const byte grain[16] = {
+	104, 104, 105, 105, 103, 103, 102, 104,
+	105, 106, 101, 104, 103, 105, 104, 102
+    };
+    int		x, y;
+    unsigned	h;
+    byte*	row;
+
+    if (x1 <= x0)
+	return;
+
+    for (y = 0; y < ST_HEIGHT; y++)
+    {
+	row = screens[BG] + y * SCREENWIDTH;
+	for (x = x0; x < x1; x++)
+	{
+	    h = (unsigned)(x * 374761393u + y * 668265263u);
+	    h ^= h >> 13;
+	    h *= 1274126177u;
+	    row[x] = grain[(h >> 16) & 15];
+	}
+    }
+}
+
 void ST_refreshBackground(void)
 {
 
     if (st_statusbaron)
     {
-	/* BG strip is SCREENWIDTH×ST_HEIGHT; bar stays 320 centered, sides black. */
+	/* BG strip is SCREENWIDTH×ST_HEIGHT; bar stays 320 centered. */
 	if (wide_delta > 0)
-	    memset(screens[BG], 0, SCREENWIDTH * ST_HEIGHT);
+	{
+	    ST_fillMetalSides(0, wide_delta);
+	    ST_fillMetalSides(wide_delta + ORIGWIDTH, SCREENWIDTH);
+	}
 
 	/* scrn 4: no auto wide_delta — place the 320-wide bar ourselves. */
 	V_DrawPatch(wide_delta, 0, BG, sbar);
