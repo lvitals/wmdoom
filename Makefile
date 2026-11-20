@@ -6,7 +6,7 @@
 #   make uninstall PREFIX=/usr/local
 #
 # Installs binaries to $(PREFIX)/bin and wad/ to $(PREFIX)/share/doom/
-# wmdoom needs system libwings (pkg-config); no Waymaker source tree.
+# wmdoom needs libwings and its dockapp API (pkg-config), or WINGS=/path/to/libwings.
 
 CC      ?= cc
 SRC     := src
@@ -60,7 +60,7 @@ BIN  := $(BUILD)/doom
 all: $(BIN) tools dockapp
 
 dockapp:
-	$(MAKE) -C dockapp DOOMDATADIR="$(DATADIR)"
+	$(MAKE) -C dockapp DOOMDATADIR="$(DATADIR)" WINGS="$(WINGS)"
 
 tools:
 	$(MAKE) -C tools
@@ -98,7 +98,7 @@ install: all install-wads
 	chmod 755 $(DESTDIR)$(BINDIR)/doom
 	$(MAKE) -C tools install PREFIX="$(PREFIX)" DESTDIR="$(DESTDIR)"
 	$(MAKE) -C dockapp install PREFIX="$(PREFIX)" DESTDIR="$(DESTDIR)" \
-		DOOMDATADIR="$(DATADIR)"
+		DOOMDATADIR="$(DATADIR)" WINGS="$(WINGS)"
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/doom

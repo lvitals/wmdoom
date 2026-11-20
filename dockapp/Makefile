@@ -1,8 +1,7 @@
 # wmdoom — Doom face dockapp for Waymaker
 #
-# Host sources (canvas, dockapp, cmdrun) are vendored under host/.
+# Built on the dockapp API of libwings (WINGs/WDockApp.h, WCanvas.h, WCmdRun.h).
 # Needs libwings via pkg-config, or WINGS=/path/to/libwings (built tree).
-# No Waymaker apps/ source tree required.
 #
 #   make
 #   make WINGS=/path/to/libwings
@@ -30,18 +29,17 @@ PC_PATH = /usr/local/lib/pkgconfig:$(PKG_CONFIG_PATH)
 WINGS_CFLAGS = $(shell env PKG_CONFIG_PATH="$(PC_PATH)" pkg-config --cflags libwings 2>/dev/null)
 WINGS_LIBS = $(shell env PKG_CONFIG_PATH="$(PC_PATH)" pkg-config --libs libwings 2>/dev/null)
 
-CPPFLAGS_BASE = -D_XOPEN_SOURCE=700 -DDOOMDATADIR=\"$(DOOMDATADIR)\" -I. -Ihost
+CPPFLAGS_BASE = -D_XOPEN_SOURCE=700 -DDOOMDATADIR=\"$(DOOMDATADIR)\" -I.
 
-HOST_OBJS = host/canvas.o host/dockapp.o host/cmdrun.o
 APP_OBJS = wmdoom.o doomface.o wadlib.o settings.o
 
 all: wmdoom
 
-wmdoom: check-wings $(APP_OBJS) $(HOST_OBJS)
+wmdoom: check-wings $(APP_OBJS)
 	@if [ -n "$(WINGS)" ]; then \
-		$(CC) $(LDFLAGS) -o $@ $(APP_OBJS) $(HOST_OBJS) $(WINGS)/libwings.a $(LIBS); \
+		$(CC) $(LDFLAGS) -o $@ $(APP_OBJS) $(WINGS)/libwings.a $(LIBS); \
 	else \
-		$(CC) $(LDFLAGS) -o $@ $(APP_OBJS) $(HOST_OBJS) $(WINGS_LIBS) $(LIBS); \
+		$(CC) $(LDFLAGS) -o $@ $(APP_OBJS) $(WINGS_LIBS) $(LIBS); \
 	fi
 
 check-wings:
@@ -54,13 +52,10 @@ check-wings:
 		exit 1; \
 	fi
 
-host/canvas.o: host/canvas.c host/canvas.h
-host/dockapp.o: host/dockapp.c host/dockapp.h host/canvas.h
-host/cmdrun.o: host/cmdrun.c host/cmdrun.h
-wmdoom.o: wmdoom.c doomface.h wadlib.h settings.h host/canvas.h host/dockapp.h host/cmdrun.h
-doomface.o: doomface.c doomface.h wadlib.h host/canvas.h
-wadlib.o: wadlib.c wadlib.h host/canvas.h
-settings.o: settings.c settings.h host/dockapp.h
+wmdoom.o: wmdoom.c doomface.h wadlib.h settings.h
+doomface.o: doomface.c doomface.h wadlib.h
+wadlib.o: wadlib.c wadlib.h
+settings.o: settings.c settings.h
 
 .c.o:
 	@if [ -n "$(WINGS)" ]; then \
@@ -84,6 +79,6 @@ uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/wmdoom
 
 clean:
-	rm -f wmdoom *.o host/*.o
+	rm -f wmdoom *.o
 
 .PHONY: all clean faces install uninstall check-wings

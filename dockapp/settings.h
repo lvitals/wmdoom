@@ -6,7 +6,7 @@
 #ifndef WMDOOM_SETTINGS_H
 #define WMDOOM_SETTINGS_H
 
-#include "dockapp.h"
+#include <WINGs/WDockApp.h>
 
 typedef void (*SettingsIwadFn)(const char *wad_path, void *userdata);
 

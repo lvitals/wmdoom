@@ -6,8 +6,8 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
-#include "cmdrun.h"
-#include "dockapp.h"
+#include <WINGs/WCmdRun.h>
+#include <WINGs/WDockApp.h>
 #include "doomface.h"
 #include "settings.h"
 #include "wadlib.h"

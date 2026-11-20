@@ -6,7 +6,7 @@
 #ifndef WMDOOM_WADLIB_H
 #define WMDOOM_WADLIB_H
 
-#include "canvas.h"
+#include <WINGs/WCanvas.h>
 
 #include <stddef.h>
 #include <sys/types.h>

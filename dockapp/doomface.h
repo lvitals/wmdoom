@@ -10,7 +10,7 @@
 #ifndef WAYMAKER_APPS_DOOMFACE_H
 #define WAYMAKER_APPS_DOOMFACE_H
 
-#include "canvas.h"
+#include <WINGs/WCanvas.h>
 
 #include <stddef.h>
 

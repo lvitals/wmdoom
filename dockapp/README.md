@@ -7,8 +7,10 @@ Dockapp do marine do Doom para o Waymaker.
 | `wmdoom.c` | tile na Dock; clique abre o jogo; botão do meio escolhe IWAD |
 | `doomface.c` | extrai `STF*`+`PLAYPAL` do IWAD → cache `.face` único; desenha na dock |
 | `wadlib.c` | lista IWADs e title art para o preview nas Settings |
-| `host/` | canvas + dock host + cmdrun (vendored; sem tree do Waymaker) |
 | `faces/` | PNG de referência (opcional; runtime não usa) |
+
+Canvas, host da dock e execução de comandos vêm da API de dockapps da
+libwings (`WINGs/WDockApp.h`, `WINGs/WCanvas.h`, `WINGs/WCmdRun.h`).
 
 Cache por IWAD: `~/.cache/wmdoom/<nome>-<mtime>-<size>.face` (paleta + frames 8-bit).
 Trocar o WAD regenera o cache automaticamente.
@@ -24,7 +26,7 @@ make WINGS=/path/to/libwings # include/ + libwings.a
 ./wmdoom
 ```
 
-Não usa o source tree do Waymaker (`apps/`).
+Não usa o source tree do Waymaker (`apps/`): só a libwings.
 
 ## Uso
 
