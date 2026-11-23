@@ -2,7 +2,8 @@
  * doomface.h -- Doom status-bar face frames from an IWAD (STF* lumps)
  *
  * Extracts PLAYPAL + STF* from the selected IWAD into one compact .face
- * cache (~/.cache/wmdoom/), then draws with nearest scale. Cache is
+ * cache (~/.cache/wmdoom/), then draws it in its 4:3 proportions,
+ * smoothly scaled, with a dark outline. Cache is
  * rebuilt when the WAD changes (mtime/size).
  *
  * SPDX-License-Identifier: GPL-3.0-or-later

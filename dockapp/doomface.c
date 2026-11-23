@@ -12,6 +12,7 @@
 #include "doomface.h"
 #include "wadlib.h"
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -717,20 +718,6 @@ doomface_advance(DoomFace *df, int running)
 	arm_hold(df);
 }
 
-static uint32_t
-premul(unsigned char r, unsigned char g, unsigned char b, unsigned char a)
-{
-	if (a == 0)
-		return 0;
-	if (a == 255)
-		return ((uint32_t)a << 24) | ((uint32_t)r << 16)
-			| ((uint32_t)g << 8) | b;
-	return ((uint32_t)a << 24)
-		| ((uint32_t)((r * a + 127) / 255) << 16)
-		| ((uint32_t)((g * a + 127) / 255) << 8)
-		| (uint32_t)((b * a + 127) / 255);
-}
-
 /* Expand current indexed frame to rgba cache (TITLE already RGBA in pix). */
 static int
 ensure_rgba(DoomFace *df)
@@ -779,15 +766,44 @@ ensure_rgba(DoomFace *df)
 	return 1;
 }
 
+/*
+ * Doom drew its 320x200 screen on a 4:3 monitor: every pixel of the faces
+ * is 1.2 times as tall as it is wide. Drawn with square pixels the marine
+ * comes out wide; stretched by this much he has his own face again.
+ */
+#define FACE_PIXEL_ASPECT	1.2
+/* the dark line around the face, in logical pixels, and its color */
+#define FACE_OUTLINE		1.5
+#define FACE_OUTLINE_R		0.06f
+#define FACE_OUTLINE_G		0.05f
+#define FACE_OUTLINE_B		0.05f
+#define FACE_OUTLINE_A		0.92f
+#define FACE_INSET		3.0
+
+/* how much of [a, b) lies in [c, c + 1) */
+static double
+overlap(double a, double b, double c)
+{
+	double lo = a > c ? a : c, hi = b < c + 1 ? b : c + 1;
+
+	return hi > lo ? hi - lo : 0;
+}
+
+/*
+ * Each pixel of the canvas takes the colors of the pixels of the face it
+ * covers, in proportion (a box filter): the face's pixels all come out the
+ * same size, their edges blended, at any scale (nearest neighbour at 1.6
+ * times makes some pixels one wide, others two). Under the face, a dark
+ * line around its outline: the edge reads clean against any tile.
+ */
 void
 doomface_draw(const DoomFace *df_const, Canvas *cv, int bezel)
 {
 	DoomFace *df = (DoomFace *)df_const;
-	double cw, ch, inset, scale, dw, dh, ox, oy;
-	int x, y, sx, sy, src_x, src_y, o;
-	unsigned char r, g, b, a;
-	uint32_t *pix;
-	int fw, fh;
+	double k, inset, line, sx, sy, dw, dh, ox, oy;
+	int W, H, fw, fh, x, y, i, j, reach;
+	float *face;	/* premultiplied RGBA, W x H */
+	float *edge;	/* the outline's alpha, W x H */
 
 	(void)bezel;
 
@@ -798,47 +814,116 @@ doomface_draw(const DoomFace *df_const, Canvas *cv, int bezel)
 
 	fw = df->rgba_w;
 	fh = df->rgba_h;
-	cw = canvas_width(cv);
-	ch = canvas_height(cv);
-
+	W = (int)cv->width;
+	H = (int)cv->height;
 	canvas_clear(cv, 0);
 
-	inset = 4.0;
-	scale = (cw - 2 * inset) / (double)fw;
-	if ((ch - 2 * inset) / (double)fh < scale)
-		scale = (ch - 2 * inset) / (double)fh;
-	if (scale < 1.0)
-		scale = 1.0;
-	dw = fw * scale;
-	dh = fh * scale;
-	ox = (cw - dw) * 0.5;
-	oy = (ch - dh) * 0.5;
+	/* in pixels of the canvas: a HiDPI tile has more of them */
+	k = cv->scale > 0 ? cv->scale : 1.0;
+	inset = FACE_INSET * k;
+	line = FACE_OUTLINE * k;
+	sx = (W - 2 * (inset + line)) / (double)fw;
+	if ((H - 2 * (inset + line)) / (fh * FACE_PIXEL_ASPECT) < sx)
+		sx = (H - 2 * (inset + line)) / (fh * FACE_PIXEL_ASPECT);
+	if (sx <= 0)
+		return;
+	sy = sx * FACE_PIXEL_ASPECT;
+	dw = fw * sx;
+	dh = fh * sy;
+	ox = (W - dw) * 0.5;
+	oy = (H - dh) * 0.5;
 
-	pix = cv->pixels;
-	for (y = 0; y < (int)dh; y++) {
-		sy = (int)(oy + y);
-		if (sy < 0 || sy >= (int)cv->height)
+	face = calloc((size_t)W * H * 4, sizeof(float));
+	edge = calloc((size_t)W * H, sizeof(float));
+	if (!face || !edge) {
+		free(face);
+		free(edge);
+		return;
+	}
+
+	for (y = 0; y < H; y++) {
+		double v0 = (y - oy) / sy, v1 = (y + 1 - oy) / sy;
+
+		if (v1 <= 0 || v0 >= fh)
 			continue;
-		src_y = (int)(y / scale);
-		if (src_y >= fh)
-			src_y = fh - 1;
-		for (x = 0; x < (int)dw; x++) {
-			sx = (int)(ox + x);
-			if (sx < 0 || sx >= (int)cv->width)
+		for (x = 0; x < W; x++) {
+			double u0 = (x - ox) / sx, u1 = (x + 1 - ox) / sx;
+			double acc[4] = { 0, 0, 0, 0 }, area = (u1 - u0) * (v1 - v0);
+			float *o = face + ((size_t)y * W + x) * 4;
+
+			if (u1 <= 0 || u0 >= fw)
 				continue;
-			src_x = (int)(x / scale);
-			if (src_x >= fw)
-				src_x = fw - 1;
-			o = (src_y * fw + src_x) * 4;
-			a = df->rgba[o + 3];
-			if (!a)
-				continue;
-			r = df->rgba[o + 0];
-			g = df->rgba[o + 1];
-			b = df->rgba[o + 2];
-			pix[(size_t)sy * cv->width + (size_t)sx] = premul(r, g, b, a);
+			for (j = (int)(v0 < 0 ? 0 : v0); j < fh && j < v1; j++) {
+				double wy = overlap(v0, v1, j);
+
+				for (i = (int)(u0 < 0 ? 0 : u0); i < fw && i < u1; i++) {
+					const unsigned char *p = df->rgba + ((size_t)j * fw + i) * 4;
+					double w = wy * overlap(u0, u1, i) * p[3] / 255.0;
+
+					acc[0] += w * p[0];
+					acc[1] += w * p[1];
+					acc[2] += w * p[2];
+					acc[3] += w;
+				}
+			}
+			o[0] = (float)(acc[0] / 255.0 / area);
+			o[1] = (float)(acc[1] / 255.0 / area);
+			o[2] = (float)(acc[2] / 255.0 / area);
+			o[3] = (float)(acc[3] / area);
 		}
 	}
+
+	/* the outline: the face's alpha spread by line pixels, its own edge soft */
+	reach = (int)line + 1;
+	for (y = 0; y < H; y++) {
+		for (x = 0; x < W; x++) {
+			float best = 0;
+
+			for (j = -reach; j <= reach; j++) {
+				if (y + j < 0 || y + j >= H)
+					continue;
+				for (i = -reach; i <= reach; i++) {
+					double d, c;
+					float a;
+
+					if (x + i < 0 || x + i >= W)
+						continue;
+					a = face[((size_t)(y + j) * W + x + i) * 4 + 3];
+					if (a <= best)
+						continue;
+					d = i * i + j * j;
+					c = line + 0.5 - (d > 0 ? sqrt(d) : 0);
+					if (c > 1)
+						c = 1;
+					if (c > 0 && a * c > best)
+						best = (float)(a * c);
+				}
+			}
+			edge[(size_t)y * W + x] = best;
+		}
+	}
+
+	/* the face over its outline */
+	for (y = 0; y < H; y++) {
+		for (x = 0; x < W; x++) {
+			const float *f = face + ((size_t)y * W + x) * 4;
+			float e = edge[(size_t)y * W + x] * FACE_OUTLINE_A, rest = 1 - f[3];
+			float r = f[0] + rest * e * FACE_OUTLINE_R;
+			float g = f[1] + rest * e * FACE_OUTLINE_G;
+			float b = f[2] + rest * e * FACE_OUTLINE_B;
+			float a = f[3] + rest * e;
+
+			if (a <= 0)
+				continue;
+			cv->pixels[(size_t)y * W + x] =
+				((uint32_t)(a * 255 + 0.5f) << 24)
+				| ((uint32_t)(r * 255 + 0.5f) << 16)
+				| ((uint32_t)(g * 255 + 0.5f) << 8)
+				| (uint32_t)(b * 255 + 0.5f);
+		}
+	}
+	free(face);
+	free(edge);
 }
 
 int

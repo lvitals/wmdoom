@@ -70,13 +70,18 @@ faces: ../wad/DOOM.WAD ../tools/extract_doom_faces
 ../tools/extract_doom_faces:
 	cd ../tools && $(MAKE)
 
+# the icon (the Cacodemon of ex-doom.ico, as SVG): WPrefs' Dockapps page and the
+# Dock find it by the program's name in the hicolor icon theme
+ICONDIR = $(PREFIX)/share/icons/hicolor/scalable/apps
+
 install: wmdoom
-	mkdir -p $(DESTDIR)$(PREFIX)/bin
+	mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(ICONDIR)
 	cp wmdoom $(DESTDIR)$(PREFIX)/bin/wmdoom
 	chmod 755 $(DESTDIR)$(PREFIX)/bin/wmdoom
+	cp data/icons/hicolor/scalable/apps/wmdoom.svg $(DESTDIR)$(ICONDIR)/
 
 uninstall:
-	rm -f $(DESTDIR)$(PREFIX)/bin/wmdoom
+	rm -f $(DESTDIR)$(PREFIX)/bin/wmdoom $(DESTDIR)$(ICONDIR)/wmdoom.svg
 
 clean:
 	rm -f wmdoom *.o
