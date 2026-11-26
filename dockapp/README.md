@@ -8,6 +8,7 @@ Dockapp do marine do Doom para o Waymaker.
 | `doomface.c` | extrai `STF*`+`PLAYPAL` do IWAD → cache `.face` único; desenha na dock na proporção 4:3 do Doom (pixel 1,2× mais alto), com escala suave e contorno escuro |
 | `wadlib.c` | lista IWADs e title art para o preview nas Settings |
 | `faces/` | PNG de referência (opcional; runtime não usa) |
+| `data/waymaker/dockapps/` | `wmdoom.desktop`, instalado em `share/waymaker/dockapps`: a pasta de dockapps do ecossistema Waymaker, de onde o WPrefs (Dockapps) lista os dockapps de fora do Waymaker |
 | `data/icons/` | ícone `wmdoom.svg` (Cacodemon, vetorizado pixel a pixel da imagem 64×64 de `ex-doom.ico`), instalado em `hicolor/scalable`: é o que o WPrefs (Dockapps) e a Dock mostram |
 
 Canvas, host da dock e execução de comandos vêm da API de dockapps da

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Doom
+Name[pt_BR]=Doom
+Comment=The marine's face; a click starts the game, the middle button its settings.
+Comment[pt_BR]=O rosto do marine; um clique inicia o jogo, o botão do meio as configurações.
+Exec=wmdoom
+Icon=wmdoom
