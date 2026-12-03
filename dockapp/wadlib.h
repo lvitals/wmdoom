@@ -15,6 +15,30 @@
 #define WADLIB_PREVIEW_W	160
 #define WADLIB_PREVIEW_H	100
 
+/*
+ * An open WAD: only its header and directory are in memory; a lump is read
+ * from the file when it is asked for. The game's data stays on disk until
+ * the game itself runs.
+ */
+typedef struct {
+	char name[9];		/* upper case */
+	unsigned off, size;
+} WadLump;
+
+typedef struct {
+	int fd;
+	WadLump *lumps;
+	unsigned count;
+} WadFile;
+
+/* open a WAD (IWAD or PWAD) and read its directory; returns 1 on success */
+int wadfile_open(WadFile *wad, const char *path);
+void wadfile_close(WadFile *wad);
+/* index of the first lump with this name (any case), or -1 */
+int wadfile_find(const WadFile *wad, const char *name);
+/* read a lump into a new buffer (free it); NULL if it cannot be read */
+unsigned char *wadfile_read(const WadFile *wad, int index, size_t *len);
+
 typedef struct {
 	char path[512];
 	char name[64];		/* basename */

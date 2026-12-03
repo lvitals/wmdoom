@@ -6,6 +6,8 @@
 #include "wadlib.h"
 
 #include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,33 +29,6 @@ rd_i16(const unsigned char *p)
 	return (int)(short)(p[0] | (p[1] << 8));
 }
 
-static int
-read_all(const char *path, unsigned char **out, size_t *out_len)
-{
-	FILE *f;
-	long n;
-	unsigned char *buf;
-
-	f = fopen(path, "rb");
-	if (!f)
-		return -1;
-	if (fseek(f, 0, SEEK_END) != 0 || (n = ftell(f)) < 16) {
-		fclose(f);
-		return -1;
-	}
-	rewind(f);
-	buf = malloc((size_t)n);
-	if (!buf || fread(buf, 1, (size_t)n, f) != (size_t)n) {
-		free(buf);
-		fclose(f);
-		return -1;
-	}
-	fclose(f);
-	*out = buf;
-	*out_len = (size_t)n;
-	return 0;
-}
-
 static void
 lump_name(const unsigned char *raw8, char *out)
 {
@@ -69,77 +44,159 @@ lump_name(const unsigned char *raw8, char *out)
 }
 
 static int
-find_lump(const unsigned char *wad, size_t wad_len, const char *want,
-	  unsigned *off, unsigned *size)
+read_at(int fd, unsigned char *buf, size_t len, off_t off)
 {
-	unsigned num, dirofs, i;
-	char name[9];
+	ssize_t n;
 
-	if (wad_len < 12)
-		return 0;
-	num = rd_u32(wad + 4);
-	dirofs = rd_u32(wad + 8);
-	if ((size_t)dirofs + (size_t)num * 16 > wad_len)
-		return 0;
-	for (i = 0; i < num; i++) {
-		const unsigned char *dir = wad + dirofs + i * 16;
-
-		lump_name(dir + 8, name);
-		if (strcmp(name, want) == 0) {
-			*off = rd_u32(dir);
-			*size = rd_u32(dir + 4);
-			if ((size_t)(*off) + *size <= wad_len)
-				return 1;
+	while (len > 0) {
+		n = pread(fd, buf, len, off);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
 			return 0;
-		}
+		buf += n;
+		len -= (size_t)n;
+		off += n;
 	}
+	return 1;
+}
+
+int
+wadfile_open(WadFile *wad, const char *path)
+{
+	unsigned char hdr[12], *dir;
+	unsigned num, dirofs, i;
+	struct stat st;
+
+	if (!wad)
+		return 0;
+	memset(wad, 0, sizeof(*wad));
+	wad->fd = -1;
+	if (!path)
+		return 0;
+	wad->fd = open(path, O_RDONLY | O_CLOEXEC);
+	if (wad->fd < 0)
+		return 0;
+	if (fstat(wad->fd, &st) != 0 || !read_at(wad->fd, hdr, sizeof(hdr), 0)
+	    || (memcmp(hdr, "IWAD", 4) && memcmp(hdr, "PWAD", 4)))
+		goto fail;
+	num = rd_u32(hdr + 4);
+	dirofs = rd_u32(hdr + 8);
+	if (num < 1 || (off_t)dirofs + (off_t)num * 16 > st.st_size)
+		goto fail;
+	dir = malloc((size_t)num * 16);
+	wad->lumps = calloc(num, sizeof(*wad->lumps));
+	if (!dir || !wad->lumps || !read_at(wad->fd, dir, (size_t)num * 16, dirofs)) {
+		free(dir);
+		goto fail;
+	}
+	for (i = 0; i < num; i++) {
+		WadLump *l = &wad->lumps[i];
+
+		l->off = rd_u32(dir + i * 16);
+		l->size = rd_u32(dir + i * 16 + 4);
+		lump_name(dir + i * 16 + 8, l->name);
+		/* a lump past the end of the file cannot be read: no size */
+		if ((off_t)l->off + (off_t)l->size > st.st_size)
+			l->size = 0;
+	}
+	free(dir);
+	wad->count = num;
+	return 1;
+
+fail:
+	wadfile_close(wad);
 	return 0;
+}
+
+void
+wadfile_close(WadFile *wad)
+{
+	if (!wad)
+		return;
+	if (wad->fd >= 0)
+		close(wad->fd);
+	free(wad->lumps);
+	memset(wad, 0, sizeof(*wad));
+	wad->fd = -1;
+}
+
+int
+wadfile_find(const WadFile *wad, const char *name)
+{
+	unsigned i;
+
+	if (!wad || !name)
+		return -1;
+	for (i = 0; i < wad->count; i++) {
+		if (strcasecmp(wad->lumps[i].name, name) == 0)
+			return (int)i;
+	}
+	return -1;
+}
+
+unsigned char *
+wadfile_read(const WadFile *wad, int index, size_t *len)
+{
+	const WadLump *l;
+	unsigned char *buf;
+
+	if (!wad || index < 0 || (unsigned)index >= wad->count)
+		return NULL;
+	l = &wad->lumps[index];
+	buf = malloc(l->size ? l->size : 1);
+	if (!buf || !read_at(wad->fd, buf, l->size, l->off)) {
+		free(buf);
+		return NULL;
+	}
+	if (len)
+		*len = l->size;
+	return buf;
 }
 
 /* True if TEXTURE1/TEXTURE2 defines a wall texture name (Doom TEXTURE lump). */
 static int
-texture_defined(const unsigned char *wad, size_t wad_len, const char *want)
+texture_defined(const WadFile *wad, const char *want)
 {
 	static const char *const lumps[] = { "TEXTURE1", "TEXTURE2", NULL };
-	unsigned off, size, num, i, j;
+	unsigned char *tex;
+	size_t size;
+	unsigned num, i, j;
 	char name[9];
+	int found = 0;
 
-	for (j = 0; lumps[j]; j++) {
-		if (!find_lump(wad, wad_len, lumps[j], &off, &size) || size < 4)
+	for (j = 0; lumps[j] && !found; j++) {
+		tex = wadfile_read(wad, wadfile_find(wad, lumps[j]), &size);
+		if (!tex)
 			continue;
-		num = rd_u32(wad + off);
-		if (num < 1 || num > 100000)
-			continue;
-		if ((size_t)4 + (size_t)num * 4 > size)
-			continue;
-		for (i = 0; i < num; i++) {
-			unsigned toff = rd_u32(wad + off + 4 + i * 4);
+		num = size >= 4 ? rd_u32(tex) : 0;
+		if (num >= 1 && num <= 100000 && (size_t)4 + (size_t)num * 4 <= size) {
+			for (i = 0; i < num; i++) {
+				unsigned toff = rd_u32(tex + 4 + i * 4);
 
-			if (toff + 8 > size)
-				continue;
-			lump_name(wad + off + toff, name);
-			if (strcmp(name, want) == 0)
-				return 1;
+				if (toff + 8 > size)
+					continue;
+				lump_name(tex + toff, name);
+				if (strcmp(name, want) == 0) {
+					found = 1;
+					break;
+				}
+			}
 		}
+		free(tex);
 	}
-	return 0;
+	return found;
 }
 
 /* Any Doom map marker: ExMy or MAPnn. */
 static int
-wad_has_map(const unsigned char *wad, size_t wad_len)
+wad_has_map(const WadFile *wad)
 {
-	unsigned num, dirofs, i;
-	char name[9];
+	unsigned i;
 
-	if (wad_len < 12)
-		return 0;
-	num = rd_u32(wad + 4);
-	dirofs = rd_u32(wad + 8);
-	if ((size_t)dirofs + (size_t)num * 16 > wad_len)
-		return 0;
-	for (i = 0; i < num; i++) {
-		lump_name(wad + dirofs + i * 16 + 8, name);
+	for (i = 0; i < wad->count; i++) {
+		const char *name = wad->lumps[i].name;
+
 		if (name[0] == 'E' && name[1] >= '1' && name[1] <= '9'
 		    && name[2] == 'M' && name[3] >= '1' && name[3] <= '9'
 		    && name[4] == '\0')
@@ -158,9 +215,8 @@ wad_has_map(const unsigned char *wad, size_t wad_len)
  * Episode-1 switch SW1BRCOM is required for every gamemode path.
  */
 static int
-wad_engine_ok(const unsigned char *wad, size_t wad_len)
+wad_engine_ok(const WadFile *wad)
 {
-	unsigned off, size;
 	static const char *const need[] = {
 		"PLAYPAL", "COLORMAP", "PNAMES", "TEXTURE1",
 		"F_START", "F_END", "S_START", "S_END", NULL
@@ -168,13 +224,13 @@ wad_engine_ok(const unsigned char *wad, size_t wad_len)
 	int i;
 
 	for (i = 0; need[i]; i++) {
-		if (!find_lump(wad, wad_len, need[i], &off, &size))
+		if (wadfile_find(wad, need[i]) < 0)
 			return 0;
 	}
-	if (!wad_has_map(wad, wad_len))
+	if (!wad_has_map(wad))
 		return 0;
 	/* P_InitSwitchList → R_TextureNumForName("SW1BRCOM") for episode >= 1 */
-	if (!texture_defined(wad, wad_len, "SW1BRCOM"))
+	if (!texture_defined(wad, "SW1BRCOM"))
 		return 0;
 	return 1;
 }
@@ -182,23 +238,16 @@ wad_engine_ok(const unsigned char *wad, size_t wad_len)
 static int
 wad_flags(const char *path, int *playable, int *has_faces)
 {
-	unsigned char *wad = NULL;
-	size_t len = 0;
-	unsigned off, size;
+	WadFile wad;
 
 	*playable = 0;
 	*has_faces = 0;
-	if (read_all(path, &wad, &len) != 0)
+	if (!wadfile_open(&wad, path))
 		return 0;
-	if (len < 12 || (memcmp(wad, "IWAD", 4) && memcmp(wad, "PWAD", 4))) {
-		free(wad);
-		return 0;
-	}
-	*playable = wad_engine_ok(wad, len);
-	if (find_lump(wad, len, "STFST01", &off, &size)
-	    || find_lump(wad, len, "STFST00", &off, &size))
+	*playable = wad_engine_ok(&wad);
+	if (wadfile_find(&wad, "STFST01") >= 0 || wadfile_find(&wad, "STFST00") >= 0)
 		*has_faces = 1;
-	free(wad);
+	wadfile_close(&wad);
 	return 1;
 }
 
@@ -598,26 +647,30 @@ decode_png_rgb(const unsigned char *png, size_t len, int *out_w, int *out_h)
 int
 wadlib_load_title(const char *wad_path, unsigned char **rgb, int *w, int *h)
 {
-	unsigned char *wad = NULL;
-	size_t len = 0;
-	unsigned off, size, poff, psize;
-	const unsigned char *pal;
-	unsigned char *out = NULL;
+	WadFile wad;
+	unsigned char *pic, *pal = NULL, *out = NULL;
+	size_t size = 0, psize = 0;
+	int title;
 
 	if (!wad_path || !rgb || !w || !h)
 		return 0;
 	*rgb = NULL;
-	if (read_all(wad_path, &wad, &len) != 0)
+	if (!wadfile_open(&wad, wad_path))
 		return 0;
 
-	if (find_lump(wad, len, "TITLEPIC", &off, &size)
-	    && find_lump(wad, len, "PLAYPAL", &poff, &psize) && psize >= 768) {
-		pal = wad + poff;
-		out = decode_patch_rgb(wad + off, size, pal, w, h);
-	} else if (find_lump(wad, len, "TITLE", &off, &size)) {
-		out = decode_png_rgb(wad + off, size, w, h);
+	title = wadfile_find(&wad, "TITLEPIC");
+	if (title >= 0 && (pal = wadfile_read(&wad, wadfile_find(&wad, "PLAYPAL"), &psize))
+	    && psize >= 768) {
+		pic = wadfile_read(&wad, title, &size);
+		if (pic)
+			out = decode_patch_rgb(pic, size, pal, w, h);
+		free(pic);
+	} else if ((pic = wadfile_read(&wad, wadfile_find(&wad, "TITLE"), &size))) {
+		out = decode_png_rgb(pic, size, w, h);
+		free(pic);
 	}
-	free(wad);
+	free(pal);
+	wadfile_close(&wad);
 	if (!out)
 		return 0;
 	*rgb = out;

@@ -435,69 +435,39 @@ static DoomFace *
 extract_from_wad(const char *wad_path)
 {
 	DoomFace *df;
-	unsigned char *wad = NULL;
-	size_t wad_len = 0;
-	unsigned num, dirofs, i;
-	const unsigned char *pal = NULL;
+	WadFile wad;
+	unsigned char *pal, *data;
+	size_t size = 0;
+	unsigned i;
 	FaceFrame *tmp;
 	int cap = 0;
 
-	if (!wad_path || read_all(wad_path, &wad, &wad_len) != 0)
+	if (!wad_path || !wadfile_open(&wad, wad_path))
 		return NULL;
-	if (wad_len < 12 || (memcmp(wad, "IWAD", 4) && memcmp(wad, "PWAD", 4))) {
-		free(wad);
-		return NULL;
-	}
-	num = wad[4] | (wad[5] << 8) | (wad[6] << 16) | (wad[7] << 24);
-	dirofs = wad[8] | (wad[9] << 8) | (wad[10] << 16) | (wad[11] << 24);
-	if ((size_t)dirofs + (size_t)num * 16 > wad_len) {
-		free(wad);
-		return NULL;
-	}
-
-	for (i = 0; i < num; i++) {
-		unsigned off, size;
-		char name[9];
-		const unsigned char *dir = wad + dirofs + i * 16;
-
-		off = dir[0] | (dir[1] << 8) | (dir[2] << 16) | (dir[3] << 24);
-		size = dir[4] | (dir[5] << 8) | (dir[6] << 16) | (dir[7] << 24);
-		memcpy(name, dir + 8, 8);
-		name[8] = 0;
-		if (strcasecmp(name, "PLAYPAL") == 0 && size >= 768
-		    && (size_t)off + 768 <= wad_len) {
-			pal = wad + off;
-			break;
-		}
-	}
 
 	df = calloc(1, sizeof(*df));
 	if (!df) {
-		free(wad);
+		wadfile_close(&wad);
 		return NULL;
 	}
 
-	if (pal) {
+	pal = wadfile_read(&wad, wadfile_find(&wad, "PLAYPAL"), &size);
+	if (pal && size >= 768) {
 		memcpy(df->pal, pal, 768);
 		df->has_pal = 1;
-		for (i = 0; i < num; i++) {
-			unsigned off, size;
-			char name[9];
-			const unsigned char *dir = wad + dirofs + i * 16;
+		for (i = 0; i < wad.count; i++) {
+			const WadLump *l = &wad.lumps[i];
 			FaceFrame fr;
 
-			off = dir[0] | (dir[1] << 8) | (dir[2] << 16) | (dir[3] << 24);
-			size = dir[4] | (dir[5] << 8) | (dir[6] << 16) | (dir[7] << 24);
-			memcpy(name, dir + 8, 8);
-			name[8] = 0;
-			if (strncasecmp(name, "STF", 3) != 0)
+			if (strncmp(l->name, "STF", 3) != 0 || l->size < 8)
 				continue;
-			if ((size_t)off + size > wad_len || size < 8)
+			data = wadfile_read(&wad, (int)i, &size);
+			if (!data)
 				continue;
-
 			memset(&fr, 0, sizeof(fr));
-			memcpy(fr.name, name, 8);
-			decode_patch_indexed(wad + off, size, &fr);
+			memcpy(fr.name, l->name, 8);
+			decode_patch_indexed(data, size, &fr);
+			free(data);
 			if (!fr.pix)
 				continue;
 
@@ -513,7 +483,8 @@ extract_from_wad(const char *wad_path)
 			df->frames[df->nframes++] = fr;
 		}
 	}
-	free(wad);
+	free(pal);
+	wadfile_close(&wad);
 
 	/* No STF* (e.g. Doom 64): one RGB frame from TITLE — not cached as .face */
 	if (df->nframes < 1) {
