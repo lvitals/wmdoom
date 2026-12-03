@@ -528,15 +528,13 @@ void I_StartTic(void)
 {
 	if (!window)
 		return;
-	if (glfwWindowShouldClose(window)) {
-		event_t ev;
-		ev.type = ev_keydown;
-		ev.data1 = KEY_ESCAPE;
-		ev.data2 = ev.data3 = 0;
-		D_PostEvent(&ev);
-		glfwSetWindowShouldClose(window, GLFW_FALSE);
-	}
 	glfwPollEvents();
+	/*
+	 * The close button, or the compositor gone (the session ended): GLFW
+	 * reports both so, and without the compositor no menu can be answered.
+	 */
+	if (glfwWindowShouldClose(window))
+		I_Quit();
 	ensure_mouse_grab();
 	poll_gamepad();
 }
@@ -729,12 +727,13 @@ void I_InitGraphics(void)
 	if (!glfwInit())
 		I_Error("Could not initialize GLFW");
 
+	/* the dockapp's name: the Dock shows the game as its tile's */
 #ifdef GLFW_WAYLAND_APP_ID
-	glfwWindowHintString(GLFW_WAYLAND_APP_ID, "linuxxdoom");
+	glfwWindowHintString(GLFW_WAYLAND_APP_ID, "wmdoom");
 #endif
 #ifdef GLFW_X11_CLASS_NAME
-	glfwWindowHintString(GLFW_X11_CLASS_NAME, "linuxxdoom");
-	glfwWindowHintString(GLFW_X11_INSTANCE_NAME, "linuxxdoom");
+	glfwWindowHintString(GLFW_X11_CLASS_NAME, "wmdoom");
+	glfwWindowHintString(GLFW_X11_INSTANCE_NAME, "wmdoom");
 #endif
 
 	if (display_aspect < 0 || display_aspect > 2)

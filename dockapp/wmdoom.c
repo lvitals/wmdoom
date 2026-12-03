@@ -79,48 +79,41 @@ read_live_face(char *name, size_t namelen)
 	return n > 0;
 }
 
-static int
-is_doom_comm(const char *comm)
-{
-	return strcmp(comm, "doom") == 0
-		|| strcmp(comm, "linuxxdoom") == 0
-		|| strcmp(comm, "prboom") == 0
-		|| strcmp(comm, "prboom-plus") == 0
-		|| strcmp(comm, "gzdoom") == 0
-		|| strcmp(comm, "chocolate-doom") == 0;
-}
-
+/* the game of this user: another account's does not count (nor keep this one from playing) */
 static int
 doom_running(void)
 {
+	const char *base;
 	DIR *d;
 	struct dirent *e;
+	struct stat sb;
 	char path[320], comm[64];
 	FILE *f;
 	int running = 0;
 
+	if (st.doom_bin[0] == '\0')
+		return 0;
+	base = strrchr(st.doom_bin, '/');
+	base = base ? base + 1 : st.doom_bin;
 	d = opendir("/proc");
 	if (!d)
 		return 0;
-	while ((e = readdir(d)) != NULL) {
+	while (!running && (e = readdir(d)) != NULL) {
 		if (e->d_name[0] < '1' || e->d_name[0] > '9')
 			continue;
-		if (strlen(e->d_name) > 64)
+		snprintf(path, sizeof(path), "/proc/%.32s", e->d_name);
+		if (stat(path, &sb) != 0 || sb.st_uid != getuid())
 			continue;
-		snprintf(path, sizeof(path), "/proc/%s/comm", e->d_name);
+		snprintf(path, sizeof(path), "/proc/%.32s/comm", e->d_name);
 		f = fopen(path, "r");
 		if (!f)
 			continue;
 		if (fgets(comm, sizeof(comm), f)) {
-			size_t n = strlen(comm);
-			if (n && comm[n - 1] == '\n')
-				comm[n - 1] = 0;
-			if (is_doom_comm(comm))
-				running = 1;
+			comm[strcspn(comm, "\n")] = '\0';
+			/* the kernel keeps 15 characters of the name */
+			running = strncmp(comm, base, 15) == 0;
 		}
 		fclose(f);
-		if (running)
-			break;
 	}
 	closedir(d);
 	return running;
