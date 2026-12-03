@@ -79,8 +79,10 @@ DOCKAPPSDIR = $(PREFIX)/share/waymaker/dockapps
 
 install: wmdoom
 	mkdir -p $(DESTDIR)$(PREFIX)/bin $(DESTDIR)$(ICONDIR) $(DESTDIR)$(DOCKAPPSDIR)
-	cp wmdoom $(DESTDIR)$(PREFIX)/bin/wmdoom
-	chmod 755 $(DESTDIR)$(PREFIX)/bin/wmdoom
+	# put beside it, then renamed over it: the one in the Dock is replaced too, and goes on
+	cp wmdoom $(DESTDIR)$(PREFIX)/bin/wmdoom.new
+	chmod 755 $(DESTDIR)$(PREFIX)/bin/wmdoom.new
+	mv -f $(DESTDIR)$(PREFIX)/bin/wmdoom.new $(DESTDIR)$(PREFIX)/bin/wmdoom
 	cp data/icons/hicolor/scalable/apps/wmdoom.svg $(DESTDIR)$(ICONDIR)/
 	cp data/waymaker/dockapps/wmdoom.desktop $(DESTDIR)$(DOCKAPPSDIR)/
 
