@@ -92,13 +92,16 @@ typedef struct {
 static SettingsUI ui;
 
 /*
- * The sliders move by hundredths of a step: the knob follows the pointer,
- * not jumping from one of Doom's few values to the next (gamma has five);
- * the value is the nearest step.
+ * Doom's settings have few values (gamma five): each one a mark on the
+ * slider, the knob going to the mark nearest the pointer (libwings' tick
+ * marks). With a libwings without them, the knob moves by hundredths of a
+ * step and the value is the nearest step.
  */
+#ifdef WM_SLIDER_TICK_MARKS
+#define SLIDER_SCALE 1
+#else
 #define SLIDER_SCALE 100
-
-#define GAME_HINT "Preview updates as you browse. Select default for the dock."
+#endif
 
 static int
 slider_get(WMSlider *s)
@@ -120,7 +123,14 @@ slider_range(WMSlider *s, int min, int max)
 	WMSetSliderMinValue(s, min * SLIDER_SCALE);
 	WMSetSliderMaxValue(s, max * SLIDER_SCALE);
 	WMSetSliderContinuous(s, True);
+#ifdef WM_SLIDER_TICK_MARKS
+	WMSetSliderNumberOfTickMarks(s, max - min + 1);
+	WMSetSliderAllowsTickMarkValuesOnly(s, True);
+#endif
 }
+
+#define GAME_HINT "Preview updates as you browse. Select default for the dock."
+
 static SettingsIwadFn iwad_handler;
 static void *iwad_userdata;
 static WadList wads;
