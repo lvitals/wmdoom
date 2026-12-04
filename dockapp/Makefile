@@ -52,9 +52,16 @@ check-wings:
 		exit 1; \
 	fi
 
-wmdoom.o: wmdoom.c doomface.h wadlib.h settings.h
+wmdoom.o: wmdoom.c doomface.h wadlib.h settings.h datadir
 doomface.o: doomface.c doomface.h wadlib.h
-wadlib.o: wadlib.c wadlib.h
+wadlib.o: wadlib.c wadlib.h datadir
+
+# DOOMDATADIR is in wmdoom.o and wadlib.o: built again when it changes (make, then
+# make install PREFIX=/usr: the dockapp looks where the data was put)
+datadir: FORCE
+	@echo '$(DOOMDATADIR)' | cmp -s - $@ || echo '$(DOOMDATADIR)' > $@
+
+FORCE:
 settings.o: settings.c settings.h
 
 .c.o:
@@ -91,6 +98,6 @@ uninstall:
 		$(DESTDIR)$(DOCKAPPSDIR)/wmdoom.desktop
 
 clean:
-	rm -f wmdoom *.o
+	rm -f wmdoom *.o datadir
 
-.PHONY: all clean faces install uninstall check-wings
+.PHONY: all clean faces install uninstall check-wings FORCE

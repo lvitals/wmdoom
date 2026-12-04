@@ -1,5 +1,6 @@
 /build/
 /dockapp/wmdoom
+/dockapp/datadir
 *.o
 *~
 *.swp

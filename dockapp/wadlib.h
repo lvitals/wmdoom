@@ -54,8 +54,10 @@ typedef struct {
 	int count;
 } WadList;
 
-/* fill list from wad/, wad/doom64/, doom64/ under the repo / DOOMWADDIR */
+/* fill list from wad/, wad/doom64/, doom64/ under the repo / DOOMWADDIR, and the system's places */
 void wadlib_scan(WadList *list, const char *hint_dir);
+/* the IWAD to play when none was chosen: DOOM, then DOOM2...; -1: none */
+int wadlib_default_index(const WadList *list);
 
 /* decode TITLEPIC (patch) or TITLE (PNG) into RGB; returns 1 on success */
 int wadlib_load_title(const char *wad_path, unsigned char **rgb,

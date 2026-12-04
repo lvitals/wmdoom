@@ -300,12 +300,26 @@ launch_doom(void)
 		;
 }
 
+/* no face to show (no IWAD yet): a dark tile, a red ring; a click opens the settings */
+static void
+draw_no_face(Canvas *cv)
+{
+	double w = cv->width, h = cv->height, r = (w < h ? w : h) * 0.3;
+
+	canvas_clear(cv, 0);
+	canvas_fill_rect(cv, w * 0.12, h * 0.12, w * 0.76, h * 0.76, 0xff2a2a2au);
+	canvas_ellipse_ring(cv, w / 2, h / 2, r, r, r * 0.25, r * 0.25, 0xffb01818u);
+}
+
 static void
 draw_tile(DockApp *app, Canvas *cv, void *data)
 {
 	(void)app;
 	(void)data;
-	doomface_draw(st.face, cv, 1);
+	if (st.face)
+		doomface_draw(st.face, cv, 1);
+	else
+		draw_no_face(cv);
 }
 
 static void
@@ -365,7 +379,9 @@ button(DockApp *app, unsigned b, double x, double y, void *data)
 	(void)x;
 	(void)y;
 	(void)data;
-	if (b == 1) {
+	if (b == 1 && st.face == NULL) {
+		settings_toggle(app);	/* nothing to play yet: where an IWAD is chosen */
+	} else if (b == 1) {
 		launch_doom();
 		doomface_grin(st.face);
 		dockapp_redraw(app);
@@ -422,42 +438,39 @@ main(int argc, char **argv)
 			snprintf(wad, sizeof(wad), "%s", saved);
 	}
 	if (wad[0] == '\0') {
-		if (st.wads.count > 0) {
-			/* prefer a playable IWAD with faces */
-			for (i = 0; i < st.wads.count; i++) {
-				if (st.wads.items[i].playable && st.wads.items[i].has_faces) {
-					snprintf(wad, sizeof(wad), "%s", st.wads.items[i].path);
-					break;
-				}
-			}
-			if (wad[0] == '\0')
-				snprintf(wad, sizeof(wad), "%s", st.wads.items[0].path);
-		} else if (!doomface_find_wad(wad, sizeof(wad))) {
-			fprintf(stderr, "wmdoom: no IWAD found\n");
-			return EXIT_FAILURE;
-		}
-	}
-	if (!set_wad_path(wad)) {
-		fprintf(stderr, "wmdoom: cannot resolve IWAD '%s'\n", wad);
-		return EXIT_FAILURE;
-	}
+		/* the first time: Doom itself, not the first file found */
+		int best = wadlib_default_index(&st.wads);
 
-	st.face = doomface_load(st.wad_path);
-	if (!st.face) {
-		fprintf(stderr, "wmdoom: failed to load faces from %s\n", st.wad_path);
-		return EXIT_FAILURE;
+		if (best >= 0)
+			snprintf(wad, sizeof(wad), "%s", st.wads.items[best].path);
+		else
+			doomface_find_wad(wad, sizeof(wad));
 	}
-	st.default_idx = index_of_wad(st.wad_path);
+	/*
+	 * Without an IWAD, or without the faces in it, the dockapp still
+	 * comes to the Dock (a face of its own, the settings to choose one):
+	 * quitting here, started from WPrefs or the Dock, nothing showed why.
+	 */
+	if (wad[0] == '\0')
+		fprintf(stderr, "wmdoom: no IWAD found (install them in %s, or set DOOMWADDIR)\n",
+			DOOMDATADIR);
+	else if (!set_wad_path(wad))
+		fprintf(stderr, "wmdoom: cannot resolve IWAD '%s'\n", wad);
+	else if ((st.face = doomface_load(st.wad_path)) == NULL)
+		fprintf(stderr, "wmdoom: failed to load faces from %s\n", st.wad_path);
+	st.default_idx = st.wad_path[0] ? index_of_wad(st.wad_path) : -1;
 	st.sel = st.default_idx >= 0 ? st.default_idx : 0;
-	fprintf(stderr, "wmdoom: %d face frames from %s (%d IWADs found)\n",
-		doomface_count(st.face), st.wad_path, st.wads.count);
+	if (st.face)
+		fprintf(stderr, "wmdoom: %d face frames from %s (%d IWADs found)\n",
+			doomface_count(st.face), st.wad_path, st.wads.count);
 
 	if (!find_doom_bin(st.doom_bin, sizeof(st.doom_bin)))
 		fprintf(stderr, "wmdoom: warning: doom binary not found yet (set WMDOOM=)\n");
 	else
 		fprintf(stderr, "wmdoom: doom %s\n", st.doom_bin);
 	settings_set_iwad_handler(on_settings_iwad, NULL);
-	settings_set_current_iwad(st.wad_path);
+	if (st.wad_path[0])
+		settings_set_current_iwad(st.wad_path);
 	doomface_idle_reset(st.face);
 	st.was_running = doom_running();
 	if (st.was_running)

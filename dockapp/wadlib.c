@@ -411,6 +411,65 @@ wadlib_scan(WadList *list, const char *hint_dir)
 #ifdef DOOMDATADIR
 	scan_dir(list, DOOMDATADIR);
 #endif
+	/*
+	 * Where IWADs are put on the systems, whatever PREFIX this was built
+	 * with: installed with another one (make, then make install
+	 * PREFIX=/usr), the data is still found.
+	 */
+	env = getenv("XDG_DATA_HOME");
+	if (env && env[0]) {
+		snprintf(buf, sizeof(buf), "%s/doom", env);
+		scan_dir(list, buf);
+	} else if ((env = getenv("HOME")) != NULL && env[0]) {
+		snprintf(buf, sizeof(buf), "%s/.local/share/doom", env);
+		scan_dir(list, buf);
+	}
+	env = getenv("XDG_DATA_DIRS");
+	while (env && *env) {
+		size_t n = strcspn(env, ":");
+
+		if (n > 0 && n < sizeof(buf) - 16) {
+			snprintf(buf, sizeof(buf), "%.*s/doom", (int)n, env);
+			scan_dir(list, buf);
+			snprintf(buf, sizeof(buf), "%.*s/games/doom", (int)n, env);
+			scan_dir(list, buf);
+		}
+		env += n;
+		if (*env == ':')
+			env++;
+	}
+	{
+		static const char *const systems[] = {
+			"/usr/local/share/doom", "/usr/share/doom",
+			"/usr/local/share/games/doom", "/usr/share/games/doom",	/* Debian's */
+			"/usr/pkg/share/doom", NULL	/* NetBSD's pkgsrc */
+		};
+
+		for (i = 0; systems[i]; i++)
+			scan_dir(list, systems[i]);
+	}
+}
+
+/*
+ * The IWAD to play when none was chosen: Doom itself (DOOM.WAD), then
+ * Doom II, then the first with the marine's face, then the first; -1: none.
+ */
+int
+wadlib_default_index(const WadList *list)
+{
+	static const char *const firsts[] = { "doom.wad", "doom2.wad", "freedoom1.wad", "freedoom2.wad", NULL };
+	int i, k;
+
+	if (!list || list->count < 1)
+		return -1;
+	for (k = 0; firsts[k]; k++)
+		for (i = 0; i < list->count; i++)
+			if (strcasecmp(list->items[i].name, firsts[k]) == 0)
+				return i;
+	for (i = 0; i < list->count; i++)
+		if (list->items[i].has_faces)
+			return i;
+	return 0;
 }
 
 static unsigned char *

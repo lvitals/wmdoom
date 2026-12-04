@@ -914,16 +914,8 @@ doomface_find_wad(char *buf, size_t buflen)
 	}
 
 	wadlib_scan(&list, NULL);
-	for (i = 0; i < list.count; i++) {
-		if (list.items[i].playable && list.items[i].has_faces) {
-			best = i;
-			break;
-		}
-		if (best < 0 && list.items[i].playable)
-			best = i;
-	}
-	if (best < 0 && list.count > 0)
-		best = 0;
+	(void)i;
+	best = wadlib_default_index(&list);
 	if (best < 0)
 		return 0;
 	snprintf(buf, buflen, "%s", list.items[best].path);

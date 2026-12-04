@@ -71,6 +71,15 @@ $(BUILD):
 $(BUILD)/%.o: $(SRC)/%.c | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
+# DOOMDATADIR is in the objects that look for the data: built again when it changes
+# (make, then make install PREFIX=/usr: the game looks where the data was put)
+$(BUILD)/datadir: FORCE | $(BUILD)
+	@echo '$(DATADIR)' | cmp -s - $@ || echo '$(DATADIR)' > $@
+$(BUILD)/d_main.o $(BUILD)/i_sound.o: $(BUILD)/datadir
+
+.PHONY: FORCE
+FORCE:
+
 $(BIN): $(OBJS)
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(OBJS) $(LIBS)
 

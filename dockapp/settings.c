@@ -54,7 +54,7 @@ typedef struct {
 	WMFrame *gamePage, *keyPage, *mousePage, *videoPage, *audioPage;
 	/* Game / IWAD */
 	WMList *wadList;
-	WMLabel *wadHint, *wadPreview;
+	WMLabel *wadPreview;
 	WMButton *wadSelect;
 	WMPixmap *previewPix;
 	WMScreen *scr;
@@ -90,6 +90,37 @@ typedef struct {
 } SettingsUI;
 
 static SettingsUI ui;
+
+/*
+ * The sliders move by hundredths of a step: the knob follows the pointer,
+ * not jumping from one of Doom's few values to the next (gamma has five);
+ * the value is the nearest step.
+ */
+#define SLIDER_SCALE 100
+
+#define GAME_HINT "Preview updates as you browse. Select default for the dock."
+
+static int
+slider_get(WMSlider *s)
+{
+	int v = WMGetSliderValue(s);
+
+	return (v + (v >= 0 ? SLIDER_SCALE / 2 : -SLIDER_SCALE / 2)) / SLIDER_SCALE;
+}
+
+static void
+slider_set(WMSlider *s, int value)
+{
+	WMSetSliderValue(s, value * SLIDER_SCALE);
+}
+
+static void
+slider_range(WMSlider *s, int min, int max)
+{
+	WMSetSliderMinValue(s, min * SLIDER_SCALE);
+	WMSetSliderMaxValue(s, max * SLIDER_SCALE);
+	WMSetSliderContinuous(s, True);
+}
 static SettingsIwadFn iwad_handler;
 static void *iwad_userdata;
 static WadList wads;
@@ -611,18 +642,18 @@ sync_ui_to_cfg(void)
 	cfg_mouselook = WMGetButtonSelected(ui.freelook) ? 1 : 0;
 	cfg_mouse_invert = WMGetButtonSelected(ui.invertY) ? 1 : 0;
 	cfg_mouse_wheel_weapon = WMGetButtonSelected(ui.wheelWeapon) ? 1 : 0;
-	cfg_mouse_sensitivity = WMGetSliderValue(ui.sens);
+	cfg_mouse_sensitivity = slider_get(ui.sens);
 	cfg_mouseb_fire = WMGetPopUpButtonSelectedItem(ui.mbFire);
 	cfg_mouseb_strafe = WMGetPopUpButtonSelectedItem(ui.mbStrafe);
 	cfg_mouseb_forward = WMGetPopUpButtonSelectedItem(ui.mbForward);
-	cfg_screenblocks = WMGetSliderValue(ui.screenblocks);
-	cfg_usegamma = WMGetSliderValue(ui.gamma);
+	cfg_screenblocks = slider_get(ui.screenblocks);
+	cfg_usegamma = slider_get(ui.gamma);
 	cfg_detaillevel = WMGetPopUpButtonSelectedItem(ui.detail);
 	cfg_display_aspect = WMGetPopUpButtonSelectedItem(ui.aspect);
 	cfg_show_messages = WMGetButtonSelected(ui.showMessages) ? 1 : 0;
-	cfg_sfx_volume = WMGetSliderValue(ui.sfxVol);
-	cfg_music_volume = WMGetSliderValue(ui.musVol);
-	cfg_snd_channels = WMGetSliderValue(ui.channels);
+	cfg_sfx_volume = slider_get(ui.sfxVol);
+	cfg_music_volume = slider_get(ui.musVol);
+	cfg_snd_channels = slider_get(ui.channels);
 	clamp_cfg();
 }
 
@@ -633,18 +664,18 @@ sync_cfg_to_ui(void)
 	WMSetButtonSelected(ui.freelook, cfg_mouselook);
 	WMSetButtonSelected(ui.invertY, cfg_mouse_invert);
 	WMSetButtonSelected(ui.wheelWeapon, cfg_mouse_wheel_weapon);
-	WMSetSliderValue(ui.sens, cfg_mouse_sensitivity);
+	slider_set(ui.sens, cfg_mouse_sensitivity);
 	WMSetPopUpButtonSelectedItem(ui.mbFire, cfg_mouseb_fire);
 	WMSetPopUpButtonSelectedItem(ui.mbStrafe, cfg_mouseb_strafe);
 	WMSetPopUpButtonSelectedItem(ui.mbForward, cfg_mouseb_forward);
-	WMSetSliderValue(ui.screenblocks, cfg_screenblocks);
-	WMSetSliderValue(ui.gamma, cfg_usegamma);
+	slider_set(ui.screenblocks, cfg_screenblocks);
+	slider_set(ui.gamma, cfg_usegamma);
 	WMSetPopUpButtonSelectedItem(ui.detail, cfg_detaillevel);
 	WMSetPopUpButtonSelectedItem(ui.aspect, cfg_display_aspect);
 	WMSetButtonSelected(ui.showMessages, cfg_show_messages);
-	WMSetSliderValue(ui.sfxVol, cfg_sfx_volume);
-	WMSetSliderValue(ui.musVol, cfg_music_volume);
-	WMSetSliderValue(ui.channels, cfg_snd_channels);
+	slider_set(ui.sfxVol, cfg_sfx_volume);
+	slider_set(ui.musVol, cfg_music_volume);
+	slider_set(ui.channels, cfg_snd_channels);
 	update_value_labels();
 }
 
@@ -767,6 +798,17 @@ static void on_close(WMWidget *w, void *data)
 		WMUnmapWidget(ui.win);
 }
 
+/* the line under the pages: the Game page's hint while it is shown, nothing on the others */
+static void
+tab_selected(WMTabViewDelegate *self, WMTabView *tabs, WMTabViewItem *item)
+{
+	(void)self;
+	(void)tabs;
+	set_status(item && WMGetTabViewItemIdentifier(item) == 1 ? GAME_HINT : "");
+}
+
+static WMTabViewDelegate tab_delegate = { NULL, NULL, tab_selected, NULL, NULL };
+
 static WMFrame *
 make_page(int id, const char *label)
 {
@@ -863,8 +905,6 @@ layout_settings(void)
 	}
 	WMMoveWidget(ui.wadSelect, 8, ph - 52);
 	WMResizeWidget(ui.wadSelect, 140, 26);
-	WMMoveWidget(ui.wadHint, 160, ph - 52);
-	WMResizeWidget(ui.wadHint, (unsigned)(lw > 20 ? lw - 12 : 40), 40);
 
 	/* Keyboard */
 	size = WMGetViewSize(WMWidgetView(ui.keyPage));
@@ -952,6 +992,7 @@ build_window(DockApp *app)
 	ui.mousePage = make_page(3, "Mouse");
 	ui.videoPage = make_page(4, "Video");
 	ui.audioPage = make_page(5, "Audio");
+	WMSetTabViewDelegate(ui.tabs, &tab_delegate);
 
 	/* Game: IWAD list + side title preview */
 	ui.wadList = WMCreateList(ui.gamePage);
@@ -969,9 +1010,7 @@ build_window(DockApp *app)
 	ui.wadSelect = WMCreateButton(ui.gamePage, WBTMomentaryPush);
 	WMSetButtonText(ui.wadSelect, "Select default");
 	WMSetButtonAction(ui.wadSelect, on_wad_select, NULL);
-	ui.wadHint = WMCreateLabel(ui.gamePage);
-	WMSetLabelWraps(ui.wadHint, True);
-	WMSetLabelText(ui.wadHint, "Preview updates as you browse. Select default for the dock.");
+	WMSetBalloonTextForView(GAME_HINT, WMWidgetView(ui.wadSelect));
 
 	/* Keyboard */
 	ui.keyList = WMCreateList(ui.keyPage);
@@ -1001,9 +1040,7 @@ build_window(DockApp *app)
 	WMSetLabelTextAlignment(ui.sensHigh, WARight);
 	ui.sens = WMCreateSlider(ui.mousePage);
 	WMResizeWidget(ui.sens, 200, 24);
-	WMSetSliderMinValue(ui.sens, 0);
-	WMSetSliderMaxValue(ui.sens, 12);
-	WMSetSliderContinuous(ui.sens, True);
+	slider_range(ui.sens, 0, 12);
 	WMSetSliderKnobThickness(ui.sens, 18);
 	WMSetSliderAction(ui.sens, on_slider, NULL);
 	ui.mbFireL = WMCreateLabel(ui.mousePage);
@@ -1025,9 +1062,7 @@ build_window(DockApp *app)
 	WMAddPopUpButtonItem(ui.aspect, "16:10 (wider view)");
 	ui.scrLabel = WMCreateLabel(ui.videoPage);
 	ui.screenblocks = WMCreateSlider(ui.videoPage);
-	WMSetSliderMinValue(ui.screenblocks, 3);
-	WMSetSliderMaxValue(ui.screenblocks, 11);
-	WMSetSliderContinuous(ui.screenblocks, True);
+	slider_range(ui.screenblocks, 3, 11);
 	WMSetSliderAction(ui.screenblocks, on_slider, NULL);
 	ui.detailLabel = WMCreateLabel(ui.videoPage);
 	WMSetLabelText(ui.detailLabel, "Detail");
@@ -1036,9 +1071,7 @@ build_window(DockApp *app)
 	WMAddPopUpButtonItem(ui.detail, "Low");
 	ui.gammaLabel = WMCreateLabel(ui.videoPage);
 	ui.gamma = WMCreateSlider(ui.videoPage);
-	WMSetSliderMinValue(ui.gamma, 0);
-	WMSetSliderMaxValue(ui.gamma, 4);
-	WMSetSliderContinuous(ui.gamma, True);
+	slider_range(ui.gamma, 0, 4);
 	WMSetSliderAction(ui.gamma, on_slider, NULL);
 	ui.showMessages = WMCreateButton(ui.videoPage, WBTSwitch);
 	WMSetButtonText(ui.showMessages, "Show messages");
@@ -1046,21 +1079,15 @@ build_window(DockApp *app)
 	/* Audio */
 	ui.sfxLabel = WMCreateLabel(ui.audioPage);
 	ui.sfxVol = WMCreateSlider(ui.audioPage);
-	WMSetSliderMinValue(ui.sfxVol, 0);
-	WMSetSliderMaxValue(ui.sfxVol, 15);
-	WMSetSliderContinuous(ui.sfxVol, True);
+	slider_range(ui.sfxVol, 0, 15);
 	WMSetSliderAction(ui.sfxVol, on_slider, NULL);
 	ui.musLabel = WMCreateLabel(ui.audioPage);
 	ui.musVol = WMCreateSlider(ui.audioPage);
-	WMSetSliderMinValue(ui.musVol, 0);
-	WMSetSliderMaxValue(ui.musVol, 15);
-	WMSetSliderContinuous(ui.musVol, True);
+	slider_range(ui.musVol, 0, 15);
 	WMSetSliderAction(ui.musVol, on_slider, NULL);
 	ui.chanLabel = WMCreateLabel(ui.audioPage);
 	ui.channels = WMCreateSlider(ui.audioPage);
-	WMSetSliderMinValue(ui.channels, 1);
-	WMSetSliderMaxValue(ui.channels, 16);
-	WMSetSliderContinuous(ui.channels, True);
+	slider_range(ui.channels, 1, 16);
 	WMSetSliderAction(ui.channels, on_slider, NULL);
 
 	ui.status = WMCreateLabel(ui.win);
@@ -1084,7 +1111,7 @@ build_window(DockApp *app)
 	refresh_key_list();
 	sync_cfg_to_ui();
 	update_key_current();
-	set_status("Edit settings, then Save");
+	set_status(GAME_HINT);
 
 	WMCreateEventHandler(WMWidgetView(ui.win), KeyPressMask, on_key_press, NULL);
 	WMCreateEventHandler(WMWidgetView(ui.keyList), KeyPressMask, on_key_press, NULL);
@@ -1121,5 +1148,6 @@ settings_toggle(DockApp *app)
 	WMRaiseWidget(ui.win);
 	ui.visible = 1;
 	layout_settings();
-	set_status("Game · Keyboard · Mouse · Video · Audio");
+	/* the hint of the Game page, in the line under the pages: beside the list it overlapped the preview */
+	set_status(GAME_HINT);
 }

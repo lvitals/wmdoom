@@ -40,6 +40,10 @@ Não usa o source tree do Waymaker (`apps/`): só a libwings.
 - Clique esquerdo: inicia o IWAD padrão
 - Clique do meio ou direito: **Settings** — aba Game com lista + preview 4:3 ao lado; Keyboard / Mouse / Video / Audio
 - Preferências em `~/.doomrc`; IWAD padrão em defaults `WmDoom`
+- Na primeira vez o padrão é o DOOM (depois DOOM2, Freedoom...); sem nenhum IWAD o dockapp
+  vem para a Dock mesmo assim, com um anel vermelho no lugar do rosto: o clique abre as Settings
+- IWADs procurados também em `~/.local/share/doom`, `$XDG_DATA_DIRS/doom`, `/usr/share/doom`,
+  `/usr/share/games/doom` e `/usr/pkg/share/doom`, além do `share/doom` da instalação
 
 `DOOM64.WAD` aparece no seletor (preview do TITLE), mas este engine não joga Doom 64.
 
